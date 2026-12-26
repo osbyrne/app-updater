@@ -17,6 +17,14 @@ fn opt_str_field(data: std.json.Value, key: str) -> Option<str> {
     }
 }
 
+fn opt_u64_field(data: std.json.Value, key: str) -> Option<u64> {
+    if data.get_view(key) is .Some(v) {
+        v.as_u64()
+    } else {
+        .None
+    }
+}
+
 fn default_flake_dir() -> str needs { std.sys.Env } {
     let home = std.sys.Env.var("HOME") ?? ""
     if home.is_empty() {
@@ -48,7 +56,16 @@ pub fn handle_cabi_request(
         Option.None
     } else if action == "install" {
         let ver = req_str_field(data, "version")?
-        Option.Some((ver, std.sys.Process.pid()))
+        let pid = match opt_u64_field(data, "pid") {
+            .Some(raw_pid) => {
+                if raw_pid > 4294967295u64 {
+                    fail err("Invalid parent PID")
+                }
+                raw_pid.to_u32()
+            }
+            .None => std.sys.Process.pid()
+        }
+        Option.Some((ver, pid))
     } else {
         fail err("Unknown update action")
     }

@@ -7,6 +7,7 @@ dir=$2
 target=$3
 opener=${4:-/usr/bin/open}
 max_wait=${5:-300}
+open_retries=${6:-5}
 
 cleanup() {
     /bin/rm -rf "$dir" 2>/dev/null || {
@@ -14,6 +15,20 @@ cleanup() {
         /bin/chmod -RP u+w "$dir" 2>/dev/null || true
         /bin/rm -rf "$dir" 2>/dev/null || true
     }
+}
+
+open_target() {
+    attempt=0
+    while [ "$attempt" -lt "$open_retries" ]; do
+        if "$opener" "$target"; then
+            return 0
+        fi
+        attempt=$((attempt + 1))
+        if [ "$attempt" -lt "$open_retries" ]; then
+            sleep 0.2
+        fi
+    done
+    return 1
 }
 
 trap '' HUP
@@ -30,7 +45,7 @@ while kill -0 "$pid" 2>/dev/null; do
 done
 
 /bin/mv "$target" "$dir/previous.app"
-if ! /bin/mv "$dir/new.app" "$target" || ! "$opener" "$target"; then
+if ! /bin/mv "$dir/new.app" "$target" || ! open_target; then
     if [ -e "$target" ]; then
         /bin/mv "$target" "$dir/failed.app" || /bin/rm -rf "$target" || true
     fi
