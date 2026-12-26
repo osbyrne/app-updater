@@ -299,3 +299,16 @@ pub fn validate_bundle_identity(
         fail err("Unexpected bundle identity or version")
     }
 }
+
+/// Pure helper: check whether a bundle name is recorded in `.nix-app-store-managed.json`
+/// pointing at a `/nix/store/` source path.
+pub fn managed_store_target(index: std.json.Value, bundle_name: str) -> Option<str> {
+    let .Some(target) = json_str_field(index, bundle_name) else {
+        return .None
+    }
+    if target.starts_with("/nix/store/") {
+        .Some(target)
+    } else {
+        .None
+    }
+}

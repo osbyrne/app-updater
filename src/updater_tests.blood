@@ -471,3 +471,10 @@ test "malformed_cabi_requests_return_errors_without_overflow" {
     assert !err_msg.is_empty()
     assert err_msg != "Missing updater parameter"
 }
+
+test "recognizes_apfs_managed_store_apps_from_index" {
+    let index = std.json.Value.parse("{\"MacClean.app\":\"/nix/store/abc-macclean-0.11.1/Applications/MacClean.app\",\"Fake.app\":\"/Applications/Fake.app\"}")?
+    assert managed_store_target(index, "MacClean.app") == .Some("/nix/store/abc-macclean-0.11.1/Applications/MacClean.app")
+    assert managed_store_target(index, "Fake.app") is .None
+    assert managed_store_target(index, "Missing.app") is .None
+}

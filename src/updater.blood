@@ -23,7 +23,41 @@ pub fn latest_release(repo: str) -> str needs { std.sys.Process } fails { Update
     run_cmd("/usr/bin/curl", ["-q", "-fsSL", "--proto", "=https", "--max-time", "20", api])?
 }
 
-fn check_nix(u: Updater, app: str, current: str) -> Status needs { std.sys.Env, std.sys.Fs } fails { UpdaterError } {
+const MANAGED_APPS_INDEX_FILE: str = ".nix-app-store-managed.json"
+
+fn is_apfs_managed_store_app(app: str) -> bool needs { std.sys.Env, std.sys.Fs } {
+    let home = std.sys.Env.var("HOME") ?? ""
+    if home.is_empty() { return false }
+    let store_dir_raw = std.path.join(home, "Applications/Nix App Store Apps")
+    let store_dir = try { std.sys.Fs.resolve(store_dir_raw)? } catch {
+        std.sys.IoError { .. } => return false
+    }
+    let parent = try { std.path.parent(app)? } catch {
+        std.NotFound { .. } => return false
+    }
+    if parent != store_dir {
+        return false
+    }
+    let name = try { std.path.file_name(app)? } catch {
+        std.NotFound { .. } => return false
+    }
+    let index_path = std.path.join(store_dir, MANAGED_APPS_INDEX_FILE)
+    let raw = try { std.sys.Fs.read_text(index_path)? } catch {
+        std.sys.IoError { .. } => return false
+        std.Malformed { .. } => return false
+    }
+    let parsed = try { std.json.Value.parse(raw)? } catch {
+        std.json.Bad { .. } => return false
+    }
+    managed_store_target(parsed, name) is .Some(_)
+}
+
+fn check_nix(
+    u: Updater,
+    app: str,
+    current: str,
+    apfs_managed: bool,
+) -> Status needs { std.sys.Env, std.sys.Fs } fails { UpdaterError } {
     let input: Option<str> = if u.flake.is_empty() {
         Option.None
     } else {
@@ -43,7 +77,7 @@ fn check_nix(u: Updater, app: str, current: str) -> Status needs { std.sys.Env, 
         _ => fail err("Missing bundle name")
     }
     let home = std.sys.Env.var("HOME") ?? ""
-    let in_user_store = if home.is_empty() {
+    let in_user_store = apfs_managed || if home.is_empty() {
         false
     } else {
         let user_link = std.path.join(std.path.join(home, "Applications/Nix App Store Apps/Applications"), name)
@@ -67,11 +101,12 @@ fn resolve_operation(
         std.sys.IoError { .. } => fail err("Failed to resolve application path")
     }
     let current = plist_value(app, "CFBundleShortVersionString")?
-    if app.starts_with("/nix/store") {
+    let apfs_managed = is_apfs_managed_store_app(app)
+    if app.starts_with("/nix/store") || apfs_managed {
         if !(op is .Check) {
             fail err("Use Nix to update this app")
         }
-        return check_nix(u, app, current)?
+        return check_nix(u, app, current, apfs_managed)?
     }
 
     let raw_release = latest_release(u.repo)?
