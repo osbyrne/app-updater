@@ -1,5 +1,6 @@
 //! macOS update routing and release verification, extracted from MacClean.
 mod signature;
+mod stage;
 mod swift;
 
 use semver::Version;
@@ -7,7 +8,7 @@ use serde_json::{Value, json};
 use std::{
     fs,
     path::{Path, PathBuf},
-    process::{Command, Stdio},
+    process::Command,
 };
 
 pub type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
@@ -23,11 +24,8 @@ pub fn macos_app_bundle_from_exe(exe: &Path) -> Option<PathBuf> {
     }
     let bundle_dir = contents_dir.parent()?;
     let ext = bundle_dir.extension().and_then(|s| s.to_str())?;
-    if ext.eq_ignore_ascii_case("app") {
-        Some(bundle_dir.to_path_buf())
-    } else {
-        None
-    }
+    ext.eq_ignore_ascii_case("app")
+        .then(|| bundle_dir.to_path_buf())
 }
 
 /// Only accept an unambiguous root input. Never pass arbitrary lock names as Nix flags.
@@ -55,7 +53,7 @@ pub fn open_store_updates() -> Result<()> {
     Ok(())
 }
 
-fn run(cmd: &str, args: &[&str]) -> Result<String> {
+pub(crate) fn run(cmd: &str, args: &[&str]) -> Result<String> {
     let out = Command::new(cmd).args(args).output()?;
     if !out.status.success() {
         return Err(format!(
@@ -67,7 +65,7 @@ fn run(cmd: &str, args: &[&str]) -> Result<String> {
     Ok(String::from_utf8(out.stdout)?.trim().to_owned())
 }
 
-fn plist(app: &Path, key: &str) -> Result<String> {
+pub(crate) fn plist(app: &Path, key: &str) -> Result<String> {
     run(
         "/usr/bin/plutil",
         &[
@@ -92,10 +90,50 @@ fn version(raw: &str) -> Result<Version> {
     Ok(Version::parse(raw)?)
 }
 
-#[derive(Debug)]
-struct Asset {
-    url: String,
-    digest: String,
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) struct Asset {
+    pub(crate) url: String,
+    pub(crate) digest: String,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+struct ReleaseCandidate {
+    version: String,
+    asset: Asset,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+struct GitHubPlan {
+    current: String,
+    update: Option<ReleaseCandidate>,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+enum Status {
+    Nix {
+        current: String,
+        input: Option<String>,
+        managed: bool,
+    },
+    GitHub {
+        current: String,
+        available: Option<String>,
+    },
+}
+
+impl Status {
+    fn into_json(self) -> Value {
+        match self {
+            Self::Nix {
+                current,
+                input,
+                managed,
+            } => json!({"channel":"nix","current":current,"input":input,"managed":managed}),
+            Self::GitHub { current, available } => {
+                json!({"channel":"github","current":current,"available":available})
+            }
+        }
+    }
 }
 
 fn asset(data: &Value, repo: &str, pattern: &str) -> Result<Asset> {
@@ -126,8 +164,37 @@ fn asset(data: &Value, repo: &str, pattern: &str) -> Result<Asset> {
     })
 }
 
+fn plan_github_update(
+    current: &str,
+    data: &Value,
+    repo: &str,
+    pattern: &str,
+) -> Result<GitHubPlan> {
+    let latest = version(data["tag_name"].as_str().ok_or("No release tag")?)?;
+    let update = if latest.cmp_precedence(&version(current)?).is_gt() {
+        Some(ReleaseCandidate {
+            version: latest.to_string(),
+            asset: asset(data, repo, pattern)?,
+        })
+    } else {
+        None
+    };
+    Ok(GitHubPlan {
+        current: current.to_owned(),
+        update,
+    })
+}
+
+fn approve_release<'a>(plan: &'a GitHubPlan, approved: &str) -> Result<&'a Asset> {
+    let candidate = plan.update.as_ref().ok_or("No newer release")?;
+    if candidate.version != approved {
+        return Err("Release changed. Check again.".into());
+    }
+    Ok(&candidate.asset)
+}
+
 impl Asset {
-    fn verify(&self, app: &Path, dmg: &Path) -> Result<()> {
+    pub(crate) fn fetch_signature(&self) -> Result<Vec<u8>> {
         let signature = Command::new("/usr/bin/curl")
             .args([
                 "-q",
@@ -144,7 +211,12 @@ impl Asset {
         if !signature.status.success() {
             return Err("Failed to download the Ed25519 signature".into());
         }
-        signature::verify(app, dmg, &self.digest, &signature.stdout)
+        Ok(signature.stdout)
+    }
+
+    fn verify(&self, app: &Path, dmg: &Path) -> Result<()> {
+        let sig = self.fetch_signature()?;
+        signature::verify(app, dmg, &self.digest, &sig)
     }
 }
 
@@ -155,6 +227,30 @@ pub fn latest_release(repo: &str) -> Result<String> {
         "/usr/bin/curl",
         &["-q", "-fsSL", "--proto", "=https", "--max-time", "20", &api],
     )
+}
+
+fn check_nix(app: &Path, flake: &Path, repo: &str, current: String) -> Result<Status> {
+    let input = fs::read(flake.join("flake.lock"))
+        .ok()
+        .and_then(|b| serde_json::from_slice(&b).ok())
+        .and_then(|lock| flake_input(&lock, repo));
+    let name = app.file_name().ok_or("Missing bundle name")?;
+    let in_user_store = std::env::home_dir().is_some_and(|home| {
+        home.join("Applications/Nix App Store Apps/Applications")
+            .join(name)
+            .canonicalize()
+            .is_ok_and(|path| path == app)
+    });
+    let in_system_store = Path::new("/Applications/Nix Apps")
+        .join(name)
+        .canonicalize()
+        .is_ok_and(|path| path == app);
+    let managed = input.is_some() && (in_user_store || in_system_store);
+    Ok(Status::Nix {
+        current,
+        input,
+        managed,
+    })
 }
 
 pub struct Updater<'a> {
@@ -188,6 +284,7 @@ impl Updater<'_> {
             },
             None => Operation::Check,
         })
+        .map(Status::into_json)
     }
 
     /// Revalidate an image downloaded by a client with its own progress and cancellation UI.
@@ -209,160 +306,65 @@ impl Updater<'_> {
         Ok(())
     }
 
-    fn resolve(&self, operation: Operation<'_>) -> Result<Value> {
+    fn resolve(&self, operation: Operation<'_>) -> Result<Status> {
         let app = self.app.canonicalize()?;
         let current = plist(&app, "CFBundleShortVersionString")?;
         if app.starts_with("/nix/store") {
             if !matches!(operation, Operation::Check) {
                 return Err("Use Nix to update this app".into());
             }
-            let input = fs::read(self.flake.join("flake.lock"))
-                .ok()
-                .and_then(|b| serde_json::from_slice(&b).ok())
-                .and_then(|lock| flake_input(&lock, self.repo));
-            let name = app.file_name().ok_or("Missing bundle name")?;
-            let in_user_store = std::env::home_dir().is_some_and(|home| {
-                home.join("Applications/Nix App Store Apps/Applications")
-                    .join(name)
-                    .canonicalize()
-                    .is_ok_and(|path| path == app)
-            });
-            let in_system_store = Path::new("/Applications/Nix Apps")
-                .join(name)
-                .canonicalize()
-                .is_ok_and(|path| path == app);
-            let managed = input.is_some() && (in_user_store || in_system_store);
-            return Ok(json!({"channel":"nix","current":current,"input":input,"managed":managed}));
+            return check_nix(&app, self.flake, self.repo, current);
         }
-        let data: Value = serde_json::from_str(&latest_release(self.repo)?)?;
-        let latest = version(data["tag_name"].as_str().ok_or("No release tag")?)?;
-        let newer = latest.cmp_precedence(&version(&current)?).is_gt();
-        if newer {
-            let image = asset(&data, self.repo, self.dmg_pattern)?;
-            let approved = latest.to_string();
-            match operation {
-                Operation::Check => {}
-                Operation::Verify {
-                    version,
-                    image: path,
-                } if version == approved => image.verify(&app, path)?,
-                Operation::Install {
-                    version,
-                    pid,
-                    downloaded,
-                } if version == approved && pid >= 2 => {
-                    stage(&app, &image, version, pid, downloaded)?;
+        let release: Value = serde_json::from_str(&latest_release(self.repo)?)?;
+        let plan = plan_github_update(&current, &release, self.repo, self.dmg_pattern)?;
+        match operation {
+            Operation::Check => {}
+            Operation::Verify { version, image } => {
+                approve_release(&plan, version)?.verify(&app, image)?;
+            }
+            Operation::Install {
+                version,
+                pid,
+                downloaded,
+            } => {
+                let image = approve_release(&plan, version)?;
+                if pid < 2 {
+                    return Err("Invalid parent PID".into());
                 }
-                _ => return Err("Release changed. Check again.".into()),
+                stage::install(&app, image, version, pid, downloaded)?;
             }
-        } else if !matches!(operation, Operation::Check) {
-            return Err("No newer release".into());
         }
-        Ok(
-            json!({"channel":"github","current":current,"available":newer.then(||latest.to_string())}),
-        )
+        Ok(Status::GitHub {
+            current: plan.current,
+            available: plan.update.map(|u| u.version),
+        })
     }
-}
-
-fn stage(
-    app: &Path,
-    image: &Asset,
-    approved: &str,
-    pid: u32,
-    downloaded: Option<&Path>,
-) -> Result<()> {
-    let target = app.to_str().ok_or("Invalid path")?;
-    let parent = app.parent().ok_or("Missing parent")?;
-    let template = parent.join(".mac-update.XXXXXXXX");
-    let dir = run("/usr/bin/mktemp", &["-d", template.to_str().unwrap()])?;
-    let result = (|| -> Result<()> {
-        let dmg = format!("{dir}/release.dmg");
-        if let Some(source) = downloaded {
-            fs::copy(source, &dmg)?;
-        } else {
-            run(
-                "/usr/bin/curl",
-                &[
-                    "-q",
-                    "-fsSL",
-                    "--proto",
-                    "=https",
-                    "--max-time",
-                    "600",
-                    "-o",
-                    &dmg,
-                    &image.url,
-                ],
-            )?;
-        }
-        image.verify(app, Path::new(&dmg))?;
-        let mount = format!("{dir}/image");
-        run(
-            "/usr/bin/hdiutil",
-            &[
-                "attach",
-                "-readonly",
-                "-nobrowse",
-                "-noautoopen",
-                "-mountpoint",
-                &mount,
-                &dmg,
-            ],
-        )?;
-        let staged = format!("{dir}/new.app");
-        let copy = (|| -> Result<()> {
-            let apps = fs::read_dir(&mount)?.collect::<std::io::Result<Vec<_>>>()?;
-            let mut bundles = apps
-                .iter()
-                .filter(|e| e.path().extension().is_some_and(|x| x == "app"));
-            let source = bundles.next().ok_or("Missing app")?;
-            if !source.file_type()?.is_dir() || bundles.next().is_some() {
-                return Err("Expected one app bundle".into());
-            }
-            run(
-                "/usr/bin/ditto",
-                &[source.path().to_str().ok_or("Invalid path")?, &staged],
-            )?;
-            Ok(())
-        })();
-        run("/usr/bin/hdiutil", &["detach", &mount])?;
-        copy?;
-        let id = plist(app, "CFBundleIdentifier")?;
-        if plist(Path::new(&staged), "CFBundleIdentifier")? != id
-            || plist(Path::new(&staged), "CFBundleShortVersionString")? != approved
-        {
-            return Err("Unexpected bundle identity or version".into());
-        }
-        // A signed release may carry a new key for the next update.
-        signature::public_key(Path::new(&staged))?;
-        run(
-            "/usr/bin/codesign",
-            &["--verify", "--strict", "--deep", &staged],
-        )?;
-        Command::new("/bin/sh")
-            .args([
-                "-c",
-                include_str!("swap.sh"),
-                "swap",
-                &pid.to_string(),
-                &dir,
-                target,
-            ])
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .spawn()?;
-        Ok(())
-    })();
-    if result.is_err() && !Path::new(&dir).join("image").exists() {
-        let _ = fs::remove_dir_all(dir);
-    }
-    result
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn sample_release(tag: &str, version: &str) -> Value {
+        let name = format!("App-{version}.dmg");
+        let url = format!("https://github.com/example/app/releases/download/{tag}/{name}");
+        json!({
+            "tag_name": tag,
+            "assets": [
+                {
+                    "name": name,
+                    "browser_download_url": url,
+                    "digest": format!("sha256:{}", "a".repeat(64)),
+                },
+                {
+                    "name": format!("{name}.sig"),
+                    "browser_download_url": format!("{url}.sig"),
+                    "size": 64,
+                },
+            ],
+        })
+    }
+
     #[test]
     fn bundle_path() {
         assert_eq!(
@@ -400,11 +402,48 @@ mod tests {
         data["assets"][0]["digest"] = Value::Null;
         assert!(asset(&data, "example/app", pattern).is_err());
     }
+
     #[test]
     fn release_precedence() {
         assert_eq!(version("1.0").unwrap(), version("1.0.0").unwrap());
         assert!(version("v1.10.0").unwrap() > version("1.9.9").unwrap());
         assert!(version("1.0.0").unwrap() > version("1.0.0-beta.1").unwrap());
         assert!(version("../1.0.0").is_err());
+    }
+
+    #[test]
+    fn plans_and_approves_github_updates_purely() {
+        let release = sample_release("v1.2.0", "1.2.0");
+        let newer =
+            plan_github_update("1.1.0", &release, "example/app", "App-{version}.dmg").unwrap();
+        assert_eq!(newer.update.as_ref().unwrap().version, "1.2.0");
+        assert!(approve_release(&newer, "1.2.0").is_ok());
+        assert!(approve_release(&newer, "1.1.9").is_err());
+
+        let up_to_date =
+            plan_github_update("1.2.0", &release, "example/app", "App-{version}.dmg").unwrap();
+        assert!(up_to_date.update.is_none());
+        assert!(approve_release(&up_to_date, "1.2.0").is_err());
+    }
+
+    #[test]
+    fn status_json_schema_matches_wire_contract() {
+        assert_eq!(
+            Status::GitHub {
+                current: "1.0.0".into(),
+                available: Some("1.1.0".into()),
+            }
+            .into_json(),
+            json!({"channel":"github","current":"1.0.0","available":"1.1.0"})
+        );
+        assert_eq!(
+            Status::Nix {
+                current: "1.0.0".into(),
+                input: Some("store".into()),
+                managed: true,
+            }
+            .into_json(),
+            json!({"channel":"nix","current":"1.0.0","input":"store","managed":true})
+        );
     }
 }
