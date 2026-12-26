@@ -24,15 +24,19 @@ pub fn latest_release(repo: str) -> str needs { std.sys.Process } fails { Update
 }
 
 fn check_nix(u: Updater, app: str, current: str) -> Status needs { std.sys.Env, std.sys.Fs } fails { UpdaterError } {
-    let lock_path = std.path.join(u.flake, "flake.lock")
-    let input: Option<str> = try {
-        let raw = std.sys.Fs.read_text(lock_path)?
-        let parsed = std.json.Value.parse(raw)?
-        flake_input(parsed, u.repo)
-    } catch {
-        std.sys.IoError { .. } => Option.None
-        std.Malformed { .. } => Option.None
-        std.json.Bad { .. } => Option.None
+    let input: Option<str> = if u.flake.is_empty() {
+        Option.None
+    } else {
+        let lock_path = std.path.join(u.flake, "flake.lock")
+        try {
+            let raw = std.sys.Fs.read_text(lock_path)?
+            let parsed = std.json.Value.parse(raw)?
+            flake_input(parsed, u.repo)
+        } catch {
+            std.sys.IoError { .. } => Option.None
+            std.Malformed { .. } => Option.None
+            std.json.Bad { .. } => Option.None
+        }
     }
 
     let name = try { std.path.file_name(app)? } catch {

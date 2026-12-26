@@ -456,4 +456,18 @@ test "malformed_cabi_requests_return_errors_without_overflow" {
         let tiny_slice = std.buf.slice_mut<u8>(mut tiny, 0u64, 1u64)
         assert mac_app_updater_v1(req.view_of(), mut tiny_slice) == 0u64
     }
+
+    // Omitting optional "flake" must not fail with "Missing updater parameter".
+    let no_flake = std.bytes.of_str("{\"action\":\"check\",\"repo\":\"example/app\",\"pattern\":\"App-{version}.dmg\",\"app\":\"/nonexistent/App.app\"}")
+    let out = std.buf.filled<u8>(512u64, 0u8)
+    let out_slice = std.buf.slice_mut<u8>(mut out, 0u64, 512u64)
+    let count = mac_app_updater_v1(no_flake.view_of(), mut out_slice)
+    assert count > 0u64
+    let parsed = std.json.Value.parse_bytes(std.buf.slice<u8>(out, 0u64, count))?
+    let err_msg = match parsed.get_view("error") {
+        .Some(v) => v.as_str() ?? ""
+        .None => ""
+    }
+    assert !err_msg.is_empty()
+    assert err_msg != "Missing updater parameter"
 }

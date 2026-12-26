@@ -9,6 +9,23 @@ fn req_str_field(data: std.json.Value, key: str) -> str fails { UpdaterError } {
     fail err("Missing updater parameter")
 }
 
+fn opt_str_field(data: std.json.Value, key: str) -> Option<str> {
+    if data.get_view(key) is .Some(v) {
+        v.as_str()
+    } else {
+        .None
+    }
+}
+
+fn default_flake_dir() -> str needs { std.sys.Env } {
+    let home = std.sys.Env.var("HOME") ?? ""
+    if home.is_empty() {
+        ""
+    } else {
+        std.path.join(home, ".config/nix-app-store")
+    }
+}
+
 pub fn handle_cabi_request(
     input: [u8],
 ) -> str needs { std.sys.Env, std.sys.Fs, std.sys.Process, UpdaterBridge } fails { UpdaterError } {
@@ -20,11 +37,12 @@ pub fn handle_cabi_request(
         open_store_updates()?
         return "{}"
     }
+    let flake = opt_str_field(data, "flake") ?? default_flake_dir()
     let updater = Updater {
         repo: req_str_field(data, "repo")?
         dmg_pattern: req_str_field(data, "pattern")?
         app: req_str_field(data, "app")?
-        flake: req_str_field(data, "flake")?
+        flake
     }
     let install: Option<(str, u32)> = if action == "check" {
         Option.None
