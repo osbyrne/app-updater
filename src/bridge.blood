@@ -1,0 +1,22 @@
+namespace mac_app_updater
+
+@derive(Eq)
+pub struct UpdaterError {
+    pub message: str
+}
+
+pub fn err(message: str) -> UpdaterError {
+    UpdaterError { message: message.clone() }
+}
+
+pub extern service UpdaterBridge {
+    fn sha256_hex(data: [u8], mut hex_out: [u8]) -> i32 = "mau_sha256_hex"
+    fn sha256_verify(data: [u8], hex_digest: [u8]) -> i32 = "mau_sha256_verify"
+    fn ed25519_pubkey_valid(pubkey: [u8]) -> i32 = "mau_ed25519_pubkey_valid"
+    fn ed25519_verify(pubkey: [u8], msg: [u8], sig: [u8]) -> i32 = "mau_ed25519_verify"
+    fn ed25519_sign_test(seed: [u8], msg: [u8], mut sig_out: [u8], mut pk_out: [u8]) -> i32 = "mau_ed25519_sign_test"
+    fn check_writable_app(app: [u8], parent: [u8]) -> i32 = "mau_check_writable_app"
+    fn chmod_tree_writable(root: [u8]) -> i32 = "mau_chmod_tree_writable"
+    fn chmod_path(path: [u8], mode: u32) -> i32 = "mau_chmod_path"
+    fn spawn_swap(pid: u32, script: [u8], dir: [u8], target: [u8]) -> i32 = "mau_spawn_swap"
+}

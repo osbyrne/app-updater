@@ -1,0 +1,137 @@
+namespace mac_app_updater
+
+pub struct Updater {
+    pub repo: str
+    pub dmg_pattern: str
+    pub app: str
+    pub flake: str
+}
+
+enum Operation {
+    Check
+    Install { version: str, pid: u32, downloaded: Option<str> }
+    Verify { version: str, image: str }
+}
+
+pub fn open_store_updates() needs { std.sys.Process } fails { UpdaterError } {
+    let _ = run_cmd("/usr/bin/open", ["nix-app-store://updates"])?
+}
+
+/// Fetch the complete metadata for clients that also display release notes.
+pub fn latest_release(repo: str) -> str needs { std.sys.Process } fails { UpdaterError } {
+    let api = "https://api.github.com/repos/$repo/releases/latest"
+    run_cmd("/usr/bin/curl", ["-q", "-fsSL", "--proto", "=https", "--max-time", "20", api])?
+}
+
+fn check_nix(u: Updater, app: str, current: str) -> Status needs { std.sys.Env, std.sys.Fs } fails { UpdaterError } {
+    let lock_path = std.path.join(u.flake, "flake.lock")
+    let input: Option<str> = try {
+        let raw = std.sys.Fs.read_text(lock_path)?
+        let parsed = std.json.Value.parse(raw)?
+        flake_input(parsed, u.repo)
+    } catch {
+        std.sys.IoError { .. } => Option.None
+        std.Malformed { .. } => Option.None
+        std.json.Bad { .. } => Option.None
+    }
+
+    let name = try { std.path.file_name(app)? } catch {
+        _ => fail err("Missing bundle name")
+    }
+    let home = std.sys.Env.var("HOME") ?? ""
+    let in_user_store = if home.is_empty() {
+        false
+    } else {
+        let user_link = std.path.join(std.path.join(home, "Applications/Nix App Store Apps/Applications"), name)
+        try { std.sys.Fs.resolve(user_link)? == app } catch { std.sys.IoError { .. } => false }
+    }
+    let system_link = std.path.join("/Applications/Nix Apps", name)
+    let in_system_store = try {
+        std.sys.Fs.resolve(system_link)? == app
+    } catch {
+        std.sys.IoError { .. } => false
+    }
+    let managed = (input is .Some(_)) && (in_user_store || in_system_store)
+    Status.Nix { current: current.clone(), input, managed }
+}
+
+fn resolve_operation(
+    u: Updater,
+    op: Operation,
+) -> Status needs { std.sys.Env, std.sys.Fs, std.sys.Process, UpdaterBridge } fails { UpdaterError } {
+    let app = try { std.sys.Fs.resolve(u.app)? } catch {
+        std.sys.IoError { .. } => fail err("Failed to resolve application path")
+    }
+    let current = plist_value(app, "CFBundleShortVersionString")?
+    if app.starts_with("/nix/store") {
+        if !(op is .Check) {
+            fail err("Use Nix to update this app")
+        }
+        return check_nix(u, app, current)?
+    }
+
+    let raw_release = latest_release(u.repo)?
+    let release = try { std.json.Value.parse(raw_release)? } catch {
+        std.json.Bad { .. } => fail err("Invalid release metadata")
+    }
+    let plan = plan_github_update(current, release, u.repo, u.dmg_pattern)?
+
+    match op {
+        .Check => {}
+        .Verify { version, image } => {
+            let selected = approve_release(plan, version)?
+            let sig = fetch_signature(selected)?
+            verify_image_file(app, image, selected.digest, sig.view_of())?
+        }
+        .Install { version, pid, downloaded } => {
+            let selected = approve_release(plan, version)?
+            if pid < 2u32 {
+                fail err("Invalid parent PID")
+            }
+            stage_install(app, selected, version, pid, downloaded)?
+        }
+    }
+
+    let available: Option<str> = match plan.update {
+        .Some(c) => .Some(c.version)
+        .None => .None
+    }
+    Status.GitHub { current: plan.current, available }
+}
+
+/// An install always rechecks the approved version against the live release.
+pub fn Updater.check(
+    u: Updater,
+    install: Option<(str, u32)>,
+) -> Status needs { std.sys.Env, std.sys.Fs, std.sys.Process, UpdaterBridge } fails { UpdaterError } {
+    let op = match install {
+        .Some(pair) => {
+            let (version, pid) = pair
+            Operation.Install { version: version.clone(), pid, downloaded: Option.None }
+        }
+        .None => Operation.Check
+    }
+    resolve_operation(u, op)?
+}
+
+/// Revalidate an image downloaded by a client with its own progress and cancellation UI.
+pub fn Updater.install_downloaded(
+    u: Updater,
+    approved: str,
+    dmg: str,
+) needs { std.sys.Env, std.sys.Fs, std.sys.Process, UpdaterBridge } fails { UpdaterError } {
+    let pid = std.sys.Process.pid()
+    let _ = resolve_operation(
+        u,
+        Operation.Install { version: approved.clone(), pid, downloaded: Option.Some(dmg.clone()) },
+    )?
+}
+
+/// Authenticate a client download before opening a manual installer on read-only volumes.
+pub fn Updater.verify_downloaded(
+    u: Updater,
+    approved: str,
+    dmg: str,
+) needs { std.sys.Env, std.sys.Fs, std.sys.Process, UpdaterBridge } fails { UpdaterError } {
+    let _ = resolve_operation(u, Operation.Verify { version: approved.clone(), image: dmg.clone() })?
+}

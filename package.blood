@@ -1,0 +1,19 @@
+Package {
+    name: "mac_app_updater"
+    version: "0.1.0"
+    src: "src"
+    caps: [.Process, .Stdio, .Env, .Fs]
+    entry: "mac_app_updater.main"
+    ffi: Ffi {
+        symbols: ["mau_*", "mac_app_updater_v1"]
+        macos: Link {
+            c_sources: [
+                "c/bridge.c",
+                "c/vendor/monocypher/monocypher.c",
+                "c/vendor/monocypher/monocypher-ed25519.c",
+            ]
+            include_dirs: ["c/vendor/monocypher"]
+            c_flags: ["-std=c11", "-O2", "-Wall", "-Wextra"]
+        }
+    }
+}

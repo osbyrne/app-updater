@@ -2,8 +2,12 @@
 set -euo pipefail
 destination=${1:A}
 cd "${0:A:h}"
-rustup target add aarch64-apple-darwin x86_64-apple-darwin
-export CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-$PWD/target}"
-cargo build --lib --locked --release --target aarch64-apple-darwin --target x86_64-apple-darwin
+blood_bin="${BLOOD_BIN:-$(command -v blood || true)}"
+if [[ -z "$blood_bin" ]]; then
+  echo "Missing blood compiler on PATH (or set BLOOD_BIN)" >&2
+  exit 1
+fi
+export BLOOD_CC="${BLOOD_CC:-/usr/bin/clang}"
+export SDKROOT="${SDKROOT:-$(/usr/bin/xcrun --sdk macosx --show-sdk-path)}"
 mkdir -p "${destination:h}"
-lipo -create "$CARGO_TARGET_DIR"/{aarch64,x86_64}-apple-darwin/release/libmac_app_updater.dylib -output "$destination"
+"$blood_bin" build mac_app_updater --release --emit cdylib -o "$destination"
