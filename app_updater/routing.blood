@@ -175,6 +175,10 @@ fn is_hex_sha256(s: str) -> bool {
 }
 
 pub fn select_asset(data: std.json.Value, repo: str, pattern: str) -> Asset fails { UpdaterError } {
+    select_artifact(data, repo, pattern, true)?
+}
+
+fn select_artifact(data: std.json.Value, repo: str, pattern: str, signed: bool) -> Asset fails { UpdaterError } {
     let .Some(tag) = json_str_field(data, "tag_name") else {
         fail err("No release tag")
     }
@@ -218,7 +222,7 @@ pub fn select_asset(data: std.json.Value, repo: str, pattern: str) -> Asset fail
     if !found_image {
         fail err("Missing matching release image")
     }
-    if !found_sig {
+    if signed && !found_sig {
         fail err("Missing matching Ed25519 release signature")
     }
     let .Some(hex_digest) = digest else {
@@ -233,19 +237,13 @@ pub fn plan_github_update(
     repo: str,
     pattern: str,
 ) -> GitHubPlan fails { UpdaterError } {
-    let .Some(tag) = json_str_field(data, "tag_name") else {
-        fail err("No release tag")
-    }
-    let latest = parse_version(tag)?
-    let cur_ver = parse_version(current)?
-    let update: Option<ReleaseCandidate> = if latest.cmp_precedence(cur_ver) > 0i32 {
-        let selected = select_asset(data, repo, pattern)?
-        .Some(ReleaseCandidate {
-            version: latest.to_string()
-            asset: selected
-        })
-    } else {
-        .None
+    let client = Client { repo: repo.clone(), current: current.clone(), channel: .MacOsApp, dmg: pattern.clone(), msi: "" }
+    let update: Option<ReleaseCandidate> = match client.plan(data)? {
+        .Some(release) => {
+            let .Some(asset) = release.asset else { fail err("Missing release image") }
+            .Some(ReleaseCandidate { version: release.version, asset })
+        }
+        .None => .None
     }
     GitHubPlan {
         current: current.clone()

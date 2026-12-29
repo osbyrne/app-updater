@@ -78,7 +78,7 @@ fn run_swap_test(pid: u32, dir: str, target: str, opener: str, max_wait: u32) ->
 
 fn dead_pid() -> u32 needs { std.sys.Process } {
     // Spawn a short-lived shell that prints its own PID and exits immediately.
-    let pid_str = try { run_cmd("/bin/sh", ["-c", "echo $$"])? } catch { app_updater.UpdaterError { .. } => "999999" }
+    let pid_str = try { app_updater.run_cmd("/bin/sh", ["-c", "echo $$"])? } catch { app_updater.UpdaterError { .. } => "999999" }
     let parsed = try { std.num.parse_u64(pid_str)? } catch {
         std.Malformed { .. } => 999999u64
         std.Overflow { .. } => 999999u64
@@ -452,7 +452,7 @@ test "extract_app_mounts_extracts_and_detaches_cleanly_on_success_and_error" {
         let dmg_dir = make_temp_dir("updater-dmg-out")?
         defer remove_dir_all_force(dmg_dir)
         let dmg = std.path.join(dmg_dir, "demo.dmg")
-        let _ = run_cmd("/usr/bin/hdiutil", ["create", "-srcfolder", src.clone(), "-format", "UDRO", dmg.clone()])?
+        let _ = app_updater.run_cmd("/usr/bin/hdiutil", ["create", "-srcfolder", src.clone(), "-format", "UDRO", dmg.clone()])?
 
         let out = make_temp_dir("updater-extract-out")?
         defer remove_dir_all_force(out)
@@ -464,7 +464,7 @@ test "extract_app_mounts_extracts_and_detaches_cleanly_on_success_and_error" {
         defer remove_dir_all_force(empty_src)
         std.sys.Fs.write(std.path.join(empty_src, "README.txt"), std.bytes.of_str("no app"))?
         let empty_dmg = std.path.join(dmg_dir, "empty.dmg")
-        let _ = run_cmd("/usr/bin/hdiutil", ["create", "-srcfolder", empty_src.clone(), "-format", "UDRO", empty_dmg.clone()])?
+        let _ = app_updater.run_cmd("/usr/bin/hdiutil", ["create", "-srcfolder", empty_src.clone(), "-format", "UDRO", empty_dmg.clone()])?
         let dest2 = std.path.join(out, "missing.app")
         let failed = try { extract_app(empty_dmg, dest2)? ; false } catch { app_updater.UpdaterError { .. } => true }
         assert failed

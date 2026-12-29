@@ -58,12 +58,15 @@ pub fn handle_cabi_request(
         let ver = req_str_field(data, "version")?
         let pid = match opt_u64_field(data, "pid") {
             .Some(raw_pid) => {
-                if raw_pid > 4294967295u64 {
+                if raw_pid < 2u64 || raw_pid > 2147483647u64 {
                     fail app_updater.err("Invalid parent PID")
                 }
                 raw_pid.to_u32()
             }
-            .None => std.sys.Process.pid()
+            .None => {
+                if data.get_view("pid") is .Some(_) { fail app_updater.err("Invalid parent PID") }
+                std.sys.Process.pid()
+            }
         }
         Option.Some((ver, pid))
     } else {

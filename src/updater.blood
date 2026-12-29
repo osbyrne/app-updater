@@ -14,42 +14,7 @@ enum Operation {
 }
 
 pub fn open_store_updates() needs { std.sys.Process } fails { app_updater.UpdaterError } {
-    let _ = run_cmd("/usr/bin/open", ["nix-app-store://updates"])?
-}
-
-/// Fetch the complete metadata for clients that also display release notes.
-pub fn latest_release(repo: str) -> str needs { std.sys.Process } fails { app_updater.UpdaterError } {
-    let api = "https://api.github.com/repos/$repo/releases/latest"
-    run_cmd("/usr/bin/curl", ["-q", "-fsSL", "--proto", "=https", "--max-time", "20", api])?
-}
-
-const MANAGED_APPS_INDEX_FILE: str = ".nix-app-store-managed.json"
-
-fn is_apfs_managed_store_app(app: str) -> bool needs { std.sys.Env, std.sys.Fs } {
-    let home = std.sys.Env.var("HOME") ?? ""
-    if home.is_empty() { return false }
-    let store_dir_raw = std.path.join(home, "Applications/Nix App Store Apps")
-    let store_dir = try { std.sys.Fs.resolve(store_dir_raw)? } catch {
-        std.sys.IoError { .. } => return false
-    }
-    let parent = try { std.path.parent(app)? } catch {
-        std.NotFound { .. } => return false
-    }
-    if parent != store_dir {
-        return false
-    }
-    let name = try { std.path.file_name(app)? } catch {
-        std.NotFound { .. } => return false
-    }
-    let index_path = std.path.join(store_dir, MANAGED_APPS_INDEX_FILE)
-    let raw = try { std.sys.Fs.read_text(index_path)? } catch {
-        std.sys.IoError { .. } => return false
-        std.Malformed { .. } => return false
-    }
-    let parsed = try { std.json.Value.parse(raw)? } catch {
-        std.json.Bad { .. } => return false
-    }
-    app_updater.managed_store_target(parsed, name) is .Some(_)
+    let _ = app_updater.run_cmd("/usr/bin/open", ["nix-app-store://updates"])?
 }
 
 fn check_nix(
@@ -101,7 +66,7 @@ fn resolve_operation(
         std.sys.IoError { .. } => fail app_updater.err("Failed to resolve application path")
     }
     let current = plist_value(app, "CFBundleShortVersionString")?
-    let apfs_managed = is_apfs_managed_store_app(app)
+    let apfs_managed = app_updater.is_apfs_managed_store_app(app)
     if app.starts_with("/nix/store") || apfs_managed {
         if !(op is .Check) {
             fail app_updater.err("Use Nix to update this app")
@@ -109,7 +74,7 @@ fn resolve_operation(
         return check_nix(u, app, current, apfs_managed)?
     }
 
-    let raw_release = latest_release(u.repo)?
+    let raw_release = app_updater.latest_release(u.repo)?
     let release = try { std.json.Value.parse(raw_release)? } catch {
         std.json.Bad { .. } => fail app_updater.err("Invalid release metadata")
     }

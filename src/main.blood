@@ -17,7 +17,7 @@ fn run_cli() -> str needs { std.sys.Env, std.sys.Fs, std.sys.Process, UpdaterBri
             std.Malformed { .. } => fail app_updater.err("Invalid parent PID")
             std.Overflow { .. } => fail app_updater.err("Invalid parent PID")
         }
-        if pid_u64 > 4294967295u64 {
+        if pid_u64 < 2u64 || pid_u64 > 2147483647u64 {
             fail app_updater.err("Invalid parent PID")
         }
         Option.Some((args[3u64].clone(), pid_u64.to_u32()))

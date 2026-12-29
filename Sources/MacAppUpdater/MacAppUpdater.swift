@@ -36,17 +36,22 @@ public struct MacAppUpdater: Sendable {
 
     /// Synchronous. Call off the main actor and quit the host only after a successful install.
     public func check(approvedVersion: String? = nil) throws -> UpdateStatus {
-        var request = ["repo": repo, "pattern": pattern, "flake": flake,
+        var request: [String: Any] = ["repo": repo, "pattern": pattern, "flake": flake,
                        "app": Bundle.main.bundlePath, "action": "check"]
         if let version = approvedVersion {
             request["action"] = "install"
             request["version"] = version
+            request["pid"] = ProcessInfo.processInfo.processIdentifier
         }
         let status = try JSONDecoder().decode(UpdateStatus.self, from: Self.call(request))
         if let version = approvedVersion, status.action != .restart(version) {
             throw Failure(error: "The release changed. Check again.")
         }
         return status
+    }
+
+    public func install(approvedVersion: String) throws {
+        _ = try check(approvedVersion: approvedVersion)
     }
 
     public static func openStoreUpdates() throws {
@@ -59,7 +64,7 @@ public struct MacAppUpdater: Sendable {
     }
 
     // Only load the library sealed inside this app. Never search the user's library path.
-    private static func call(_ request: [String: String]) throws -> Data {
+    private static func call(_ request: [String: Any]) throws -> Data {
         typealias Invoke = @convention(c) (UnsafePointer<UInt8>?, Int, UnsafeMutablePointer<UInt8>?, Int) -> Int
         guard let path = Bundle.main.privateFrameworksURL?.appendingPathComponent("libmac_app_updater.dylib").path,
               let library = dlopen(path, RTLD_NOW | RTLD_LOCAL) else {
@@ -70,7 +75,7 @@ public struct MacAppUpdater: Sendable {
             throw Failure(error: "Incompatible app updater version.")
         }
         let invoke = unsafeBitCast(entry, to: Invoke.self)
-        let input = try JSONEncoder().encode(request)
+        let input = try JSONSerialization.data(withJSONObject: request)
         var output = Data(count: 65536)
         let count = input.withUnsafeBytes { source in
             output.withUnsafeMutableBytes { destination in
@@ -84,3 +89,5 @@ public struct MacAppUpdater: Sendable {
         return output
     }
 }
+
+public typealias AppUpdater = MacAppUpdater

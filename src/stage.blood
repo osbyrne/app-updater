@@ -57,24 +57,9 @@ if ! /bin/mv "$dir/new.app" "$target" || ! open_target; then
 fi
 "#
 
-pub fn run_cmd(program: str, args: Vec<str>) -> str needs { std.sys.Process } fails { app_updater.UpdaterError } {
-    let cmd = std.sys.command(program)
-    for a in args {
-        std.sys.arg(mut cmd, a)
-    }
-    let out = try { std.sys.Process.run_status(cmd)? } catch {
-        std.sys.IoError { .. } => fail app_updater.err("$program failed")
-    }
-    if !(out.status is .Code { code: 0u8 }) {
-        let stderr = out.stderr.trim()
-        fail app_updater.err("$program failed: $stderr")
-    }
-    out.stdout.trim().clone()
-}
-
 pub fn plist_value(app: str, key: str) -> str needs { std.sys.Process } fails { app_updater.UpdaterError } {
     let info = std.path.join(app, "Contents/Info.plist")
-    run_cmd("/usr/bin/plutil", ["-extract", key.clone(), "raw", "-o", "-", info])?
+    app_updater.run_cmd("/usr/bin/plutil", ["-extract", key.clone(), "raw", "-o", "-", info])?
 }
 
 pub fn fetch_signature(asset: app_updater.Asset) -> Vec<u8> needs { std.sys.Process } fails { app_updater.UpdaterError } {
@@ -117,7 +102,7 @@ pub fn remove_dir_all_force(path: str) needs { std.sys.Fs, UpdaterBridge } {
 /// Create a private (`0700`) temporary directory strictly inside `$TMPDIR`, never in `/Applications`.
 pub fn make_temp_dir(prefix: str) -> str needs { std.sys.Env, std.sys.Process } fails { app_updater.UpdaterError } {
     let template = std.path.join(system_temp_dir(), "$prefix.XXXXXXXX")
-    run_cmd("/usr/bin/mktemp", ["-d", template])?
+    app_updater.run_cmd("/usr/bin/mktemp", ["-d", template])?
 }
 
 /// Stateless preflight check: verify both the bundle and its enclosing folder can be swapped
@@ -139,14 +124,14 @@ pub fn ensure_writable(app: str) needs { UpdaterBridge } fails { app_updater.Upd
 
 fn detach_mount_best_effort(mount_point: str) -> bool needs { std.sys.Process } {
     let soft = try {
-        let _ = run_cmd("/usr/bin/hdiutil", ["detach", mount_point.clone()])?
+        let _ = app_updater.run_cmd("/usr/bin/hdiutil", ["detach", mount_point.clone()])?
         true
     } catch {
         app_updater.UpdaterError { .. } => false
     }
     if soft { return true }
     try {
-        let _ = run_cmd("/usr/bin/hdiutil", ["detach", "-force", mount_point.clone()])?
+        let _ = app_updater.run_cmd("/usr/bin/hdiutil", ["detach", "-force", mount_point.clone()])?
         true
     } catch {
         app_updater.UpdaterError { .. } => false
@@ -161,7 +146,7 @@ pub fn extract_app(
     defer remove_dir_all_force(mount_dir)
 
     let mount_point = std.path.join(mount_dir, "image")
-    let _ = run_cmd(
+    let _ = app_updater.run_cmd(
         "/usr/bin/hdiutil",
         ["attach", "-readonly", "-nobrowse", "-noautoopen", "-mountpoint", mount_point.clone(), dmg.clone()],
     )?
@@ -185,7 +170,7 @@ pub fn extract_app(
     let source = app_updater.select_single_app(entries)?
 
     let copy_err: Option<app_updater.UpdaterError> = try {
-        let _ = run_cmd("/usr/bin/ditto", [source, destination.clone()])?
+        let _ = app_updater.run_cmd("/usr/bin/ditto", [source, destination.clone()])?
         Option.None
     } catch {
         app_updater.UpdaterError { message } => Option.Some(app_updater.UpdaterError { message })
@@ -227,7 +212,7 @@ fn acquire_and_extract(
     defer remove_dir_all_force(work_dir)
     let dmg_path = std.path.join(work_dir, "release.dmg")
     let max_size = "$MAX_IMAGE_BYTES"
-    let _ = run_cmd(
+    let _ = app_updater.run_cmd(
         "/usr/bin/curl",
         ["-q", "-fsSL", "--proto", "=https", "--max-time", "600", "--max-filesize", max_size, "-o", dmg_path.clone(), asset.url.clone()],
     )?
@@ -247,7 +232,7 @@ fn verify_staged_app(
     app_updater.validate_bundle_identity(expected, actual)?
     // A signed release may carry a new key for the next update.
     let _ = read_public_key(staged)?
-    let _ = run_cmd("/usr/bin/codesign", ["--verify", "--strict", "--deep", staged.clone()])?
+    let _ = app_updater.run_cmd("/usr/bin/codesign", ["--verify", "--strict", "--deep", staged.clone()])?
 }
 
 fn spawn_swap(pid: u32, handoff_dir: str, target: str) needs { UpdaterBridge } fails { app_updater.UpdaterError } {
