@@ -1,4 +1,16 @@
-# mac-app-updater
+# App updater
+
+The portable Blood workspace member `app_updater` provides channel detection, release discovery and installation handoff. The repository and Apple binary names remain stable for existing clients.
+
+Use `Client.check()` for a release with notes and an optional installable artifact. After approval, call `Client.install(version, gui_pid, bundle_path)`. The PID belongs to the interactive app, even when a worker calls the API.
+
+- On macOS, send the returned `MacRequest.json` to the bundled dylib. Quit only after a successful response for the approved version. Swift clients can use `AppUpdater` and Rust clients can use `bindings/rust` with the bundled command.
+- On Windows, the backend rechecks the exact MSI against the GitHub release digest. It starts a user-session PowerShell waiter and returns `Restarting`. Quit gracefully. The waiter checks the process start time, waits up to 30 seconds, rechecks the file digest and runs Windows Installer. Only exit code zero relaunches the original executable. This uses GitHub digest verification alone. DMG signature verification remains specific to macOS.
+- Nix, Flatpak and development installs receive release information without a standalone installer. Let the owning manager activate the update. Only Nix App Store on macOS coordinates restarts of running managed applications.
+
+Run `cargo test --manifest-path bindings/rust/Cargo.toml` for the Rust binding. Run the Blood and Swift checks below from the workspace root.
+
+## Apple Silicon macOS backend
 
 A Blood library, bundled command, and C/Swift dynamic library for Apple Silicon macOS (`aarch64-darwin`), extracted from [MacClean](https://github.com/osbyrne/macclean). Use an exact DMG filename pattern for Apple Silicon. The GitHub repository must publish stable semantic versions with GitHub SHA-256 asset digests, one code-signed app per disk image, and a detached Ed25519 signature alongside each image. Ad hoc macOS code signatures are supported.
 
