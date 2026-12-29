@@ -10,12 +10,12 @@ fn b64_val(b: u8) -> i32 {
 }
 
 /// Pure RFC 4648 standard Base64 decoder (strict, with `=` padding).
-pub fn decode_base64(input: str) -> Vec<u8> fails { UpdaterError } {
+pub fn decode_base64(input: str) -> Vec<u8> fails { app_updater.UpdaterError } {
     let trimmed = input.trim()
     let raw = std.bytes.of_str(trimmed)
     let len = raw.len()
     if len == 0u64 || (len % 4u64) != 0u64 {
-        fail err("Invalid base64 length")
+        fail app_updater.err("Invalid base64 length")
     }
     let out: Vec<u8> = []
     let i = 0u64
@@ -27,27 +27,27 @@ pub fn decode_base64(input: str) -> Vec<u8> fails { UpdaterError } {
         let v0 = b64_val(c0)
         let v1 = b64_val(c1)
         if v0 < 0i32 || v1 < 0i32 {
-            fail err("Invalid base64 character")
+            fail app_updater.err("Invalid base64 character")
         }
         let pad2 = c2 == 61u8
         let pad3 = c3 == 61u8
         if pad2 && !pad3 {
-            fail err("Invalid base64 padding")
+            fail app_updater.err("Invalid base64 padding")
         }
         if (pad2 || pad3) && (i + 4u64) != len {
-            fail err("Invalid base64 padding")
+            fail app_updater.err("Invalid base64 padding")
         }
         let v2 = if pad2 { 0i32 } else { b64_val(c2) }
         let v3 = if pad3 { 0i32 } else { b64_val(c3) }
         if v2 < 0i32 || v3 < 0i32 {
-            fail err("Invalid base64 character")
+            fail app_updater.err("Invalid base64 character")
         }
         // Reject non-zero trailing bits in padded blocks.
         if pad2 && (v1 & 0x0fi32) != 0i32 {
-            fail err("Invalid base64 padding bits")
+            fail app_updater.err("Invalid base64 padding bits")
         }
         if !pad2 && pad3 && (v2 & 0x03i32) != 0i32 {
-            fail err("Invalid base64 padding bits")
+            fail app_updater.err("Invalid base64 padding bits")
         }
         out.push(((v0 << 2i32) | (v1 >> 4i32)).to_u8())
         if !pad2 {

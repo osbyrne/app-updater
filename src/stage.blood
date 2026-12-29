@@ -57,36 +57,36 @@ if ! /bin/mv "$dir/new.app" "$target" || ! open_target; then
 fi
 "#
 
-pub fn run_cmd(program: str, args: Vec<str>) -> str needs { std.sys.Process } fails { UpdaterError } {
+pub fn run_cmd(program: str, args: Vec<str>) -> str needs { std.sys.Process } fails { app_updater.UpdaterError } {
     let cmd = std.sys.command(program)
     for a in args {
         std.sys.arg(mut cmd, a)
     }
     let out = try { std.sys.Process.run_status(cmd)? } catch {
-        std.sys.IoError { .. } => fail err("$program failed")
+        std.sys.IoError { .. } => fail app_updater.err("$program failed")
     }
     if !(out.status is .Code { code: 0u8 }) {
         let stderr = out.stderr.trim()
-        fail err("$program failed: $stderr")
+        fail app_updater.err("$program failed: $stderr")
     }
     out.stdout.trim().clone()
 }
 
-pub fn plist_value(app: str, key: str) -> str needs { std.sys.Process } fails { UpdaterError } {
+pub fn plist_value(app: str, key: str) -> str needs { std.sys.Process } fails { app_updater.UpdaterError } {
     let info = std.path.join(app, "Contents/Info.plist")
     run_cmd("/usr/bin/plutil", ["-extract", key.clone(), "raw", "-o", "-", info])?
 }
 
-pub fn fetch_signature(asset: Asset) -> Vec<u8> needs { std.sys.Process } fails { UpdaterError } {
+pub fn fetch_signature(asset: app_updater.Asset) -> Vec<u8> needs { std.sys.Process } fails { app_updater.UpdaterError } {
     let cmd = std.sys.command("/usr/bin/curl")
     for a in ["-q", "-fsSL", "--proto", "=https", "--max-time", "30", "--max-filesize", "64", "${asset.url}.sig"] {
         std.sys.arg(mut cmd, a)
     }
     let out = try { std.sys.run_bytes(cmd, 128u64)? } catch {
-        std.sys.IoError { .. } => fail err("Failed to download the Ed25519 signature")
+        std.sys.IoError { .. } => fail app_updater.err("Failed to download the Ed25519 signature")
     }
     if !(out.status is .Code { code: 0u8 }) || out.truncated {
-        fail err("Failed to download the Ed25519 signature")
+        fail app_updater.err("Failed to download the Ed25519 signature")
     }
     out.stdout
 }
@@ -115,26 +115,26 @@ pub fn remove_dir_all_force(path: str) needs { std.sys.Fs, UpdaterBridge } {
 }
 
 /// Create a private (`0700`) temporary directory strictly inside `$TMPDIR`, never in `/Applications`.
-pub fn make_temp_dir(prefix: str) -> str needs { std.sys.Env, std.sys.Process } fails { UpdaterError } {
+pub fn make_temp_dir(prefix: str) -> str needs { std.sys.Env, std.sys.Process } fails { app_updater.UpdaterError } {
     let template = std.path.join(system_temp_dir(), "$prefix.XXXXXXXX")
     run_cmd("/usr/bin/mktemp", ["-d", template])?
 }
 
 /// Stateless preflight check: verify both the bundle and its enclosing folder can be swapped
 /// without creating a single file in `/Applications` or the target directory.
-pub fn ensure_writable(app: str) needs { UpdaterBridge } fails { UpdaterError } {
+pub fn ensure_writable(app: str) needs { UpdaterBridge } fails { app_updater.UpdaterError } {
     let parent = try { std.path.parent(app)? } catch {
-        _ => fail err("Missing parent")
+        _ => fail app_updater.err("Missing parent")
     }
     let app_bytes = std.bytes.of_str(app)
     let parent_bytes = std.bytes.of_str(parent)
     let rc = UpdaterBridge.check_writable_app(app_bytes.view_of(), parent_bytes.view_of())
     if rc == 0i32 { return }
-    if rc == 1i32 { fail err("Expected an application bundle directory") }
-    if rc == 2i32 { fail err("Enclosing folder is not writable") }
-    if rc == 3i32 { fail err("Application bundle is not writable") }
-    if rc == 4i32 { fail err("Application bundle cannot be replaced in sticky folder") }
-    fail err("Cannot access application bundle")
+    if rc == 1i32 { fail app_updater.err("Expected an application bundle directory") }
+    if rc == 2i32 { fail app_updater.err("Enclosing folder is not writable") }
+    if rc == 3i32 { fail app_updater.err("Application bundle is not writable") }
+    if rc == 4i32 { fail app_updater.err("Application bundle cannot be replaced in sticky folder") }
+    fail app_updater.err("Cannot access application bundle")
 }
 
 fn detach_mount_best_effort(mount_point: str) -> bool needs { std.sys.Process } {
@@ -142,21 +142,21 @@ fn detach_mount_best_effort(mount_point: str) -> bool needs { std.sys.Process } 
         let _ = run_cmd("/usr/bin/hdiutil", ["detach", mount_point.clone()])?
         true
     } catch {
-        UpdaterError { .. } => false
+        app_updater.UpdaterError { .. } => false
     }
     if soft { return true }
     try {
         let _ = run_cmd("/usr/bin/hdiutil", ["detach", "-force", mount_point.clone()])?
         true
     } catch {
-        UpdaterError { .. } => false
+        app_updater.UpdaterError { .. } => false
     }
 }
 
 pub fn extract_app(
     dmg: str,
     destination: str,
-) needs { std.sys.Env, std.sys.Fs, std.sys.Process, UpdaterBridge } fails { UpdaterError } {
+) needs { std.sys.Env, std.sys.Fs, std.sys.Process, UpdaterBridge } fails { app_updater.UpdaterError } {
     let mount_dir = make_temp_dir("mac-app-updater-mount")?
     defer remove_dir_all_force(mount_dir)
 
@@ -173,22 +173,22 @@ pub fn extract_app(
     }
 
     let raw_entries = try { std.sys.Fs.list(mount_point)? } catch {
-        std.sys.IoError { .. } => fail err("Failed to read mounted image")
+        std.sys.IoError { .. } => fail app_updater.err("Failed to read mounted image")
     }
-    let entries: Vec<AppEntry> = []
+    let entries: Vec<app_updater.AppEntry> = []
     for entry in raw_entries {
-        entries.push(AppEntry {
+        entries.push(app_updater.AppEntry {
             path: std.path.join(mount_point, entry.name)
             is_dir: entry.kind is .Dir
         })
     }
-    let source = select_single_app(entries)?
+    let source = app_updater.select_single_app(entries)?
 
-    let copy_err: Option<UpdaterError> = try {
+    let copy_err: Option<app_updater.UpdaterError> = try {
         let _ = run_cmd("/usr/bin/ditto", [source, destination.clone()])?
         Option.None
     } catch {
-        UpdaterError { message } => Option.Some(UpdaterError { message })
+        app_updater.UpdaterError { message } => Option.Some(app_updater.UpdaterError { message })
     }
 
     attached = false
@@ -197,17 +197,17 @@ pub fn extract_app(
         fail e
     }
     if !detached {
-        fail err("hdiutil detach failed")
+        fail app_updater.err("hdiutil detach failed")
     }
 }
 
 fn acquire_and_extract(
     key: VerifyingKey,
-    asset: Asset,
+    asset: app_updater.Asset,
     sig: [u8],
     downloaded: Option<str>,
     destination: str,
-) needs { std.sys.Env, std.sys.Fs, std.sys.Process, UpdaterBridge } fails { UpdaterError } {
+) needs { std.sys.Env, std.sys.Fs, std.sys.Process, UpdaterBridge } fails { app_updater.UpdaterError } {
     if downloaded is .Some(source) {
         // Verify before creating any temporary DMG file; writing the verified bytes
         // into our private 0700 temp dir eliminates TOCTOU before mounting.
@@ -217,7 +217,7 @@ fn acquire_and_extract(
         defer remove_dir_all_force(work_dir)
         let dmg_path = std.path.join(work_dir, "release.dmg")
         try { std.sys.Fs.write(dmg_path, bytes)? } catch {
-            std.sys.IoError { .. } => fail err("Failed to stage verified disk image")
+            std.sys.IoError { .. } => fail app_updater.err("Failed to stage verified disk image")
         }
         extract_app(dmg_path, destination)?
         return
@@ -238,34 +238,34 @@ fn acquire_and_extract(
 
 fn verify_staged_app(
     staged: str,
-    expected: BundleIdentity,
-) needs { std.sys.Fs, std.sys.Process, UpdaterBridge } fails { UpdaterError } {
-    let actual = BundleIdentity {
+    expected: app_updater.BundleIdentity,
+) needs { std.sys.Fs, std.sys.Process, UpdaterBridge } fails { app_updater.UpdaterError } {
+    let actual = app_updater.BundleIdentity {
         bundle_id: plist_value(staged, "CFBundleIdentifier")?
         version: plist_value(staged, "CFBundleShortVersionString")?
     }
-    validate_bundle_identity(expected, actual)?
+    app_updater.validate_bundle_identity(expected, actual)?
     // A signed release may carry a new key for the next update.
     let _ = read_public_key(staged)?
     let _ = run_cmd("/usr/bin/codesign", ["--verify", "--strict", "--deep", staged.clone()])?
 }
 
-fn spawn_swap(pid: u32, handoff_dir: str, target: str) needs { UpdaterBridge } fails { UpdaterError } {
+fn spawn_swap(pid: u32, handoff_dir: str, target: str) needs { UpdaterBridge } fails { app_updater.UpdaterError } {
     let script_bytes = std.bytes.of_str(SWAP_SCRIPT)
     let dir_bytes = std.bytes.of_str(handoff_dir)
     let target_bytes = std.bytes.of_str(target)
     if UpdaterBridge.spawn_swap(pid, script_bytes.view_of(), dir_bytes.view_of(), target_bytes.view_of()) != 0i32 {
-        fail err("Failed to launch swap helper")
+        fail app_updater.err("Failed to launch swap helper")
     }
 }
 
 pub fn stage_install(
     app: str,
-    asset: Asset,
+    asset: app_updater.Asset,
     approved: str,
     pid: u32,
     downloaded: Option<str>,
-) needs { std.sys.Env, std.sys.Fs, std.sys.Process, UpdaterBridge } fails { UpdaterError } {
+) needs { std.sys.Env, std.sys.Fs, std.sys.Process, UpdaterBridge } fails { app_updater.UpdaterError } {
     ensure_writable(app)?
     let key = read_public_key(app)?
     let expected_id = plist_value(app, "CFBundleIdentifier")?
@@ -281,7 +281,7 @@ pub fn stage_install(
 
     let staged = std.path.join(handoff, "new.app")
     acquire_and_extract(key, asset, sig.view_of(), downloaded, staged)?
-    let expected = BundleIdentity { bundle_id: expected_id, version: approved.clone() }
+    let expected = app_updater.BundleIdentity { bundle_id: expected_id, version: approved.clone() }
     verify_staged_app(staged, expected)?
     spawn_swap(pid, handoff, app)?
     handed_off = true

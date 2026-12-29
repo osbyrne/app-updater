@@ -1,6 +1,6 @@
 namespace mac_app_updater
 
-fn run_cli() -> str needs { std.sys.Env, std.sys.Fs, std.sys.Process, UpdaterBridge } fails { UpdaterError } {
+fn run_cli() -> str needs { std.sys.Env, std.sys.Fs, std.sys.Process, UpdaterBridge } fails { app_updater.UpdaterError } {
     let args = std.os.args()
     if args.len() == 1u64 && args[0u64] == "store" {
         open_store_updates()?
@@ -8,30 +8,30 @@ fn run_cli() -> str needs { std.sys.Env, std.sys.Fs, std.sys.Process, UpdaterBri
     }
     if args.len() != 3u64 && args.len() != 5u64 {
         if args.len() < 3u64 {
-            fail err("Expected owner/repo, DMG pattern and flake directory")
+            fail app_updater.err("Expected owner/repo, DMG pattern and flake directory")
         }
-        fail err("Expected approved version and parent PID")
+        fail app_updater.err("Expected approved version and parent PID")
     }
     let install: Option<(str, u32)> = if args.len() == 5u64 {
         let pid_u64 = try { std.num.parse_u64(args[4u64])? } catch {
-            std.Malformed { .. } => fail err("Invalid parent PID")
-            std.Overflow { .. } => fail err("Invalid parent PID")
+            std.Malformed { .. } => fail app_updater.err("Invalid parent PID")
+            std.Overflow { .. } => fail app_updater.err("Invalid parent PID")
         }
         if pid_u64 > 4294967295u64 {
-            fail err("Invalid parent PID")
+            fail app_updater.err("Invalid parent PID")
         }
         Option.Some((args[3u64].clone(), pid_u64.to_u32()))
     } else {
         Option.None
     }
     let self_exe = try { std.sys.Process.self_path()? } catch {
-        std.sys.IoError { .. } => fail err("Cannot resolve current executable")
+        std.sys.IoError { .. } => fail app_updater.err("Cannot resolve current executable")
     }
     let resolved = try { std.sys.Fs.resolve(self_exe)? } catch {
-        std.sys.IoError { .. } => fail err("Cannot resolve current executable")
+        std.sys.IoError { .. } => fail app_updater.err("Cannot resolve current executable")
     }
-    let .Some(app) = macos_app_bundle_from_exe(resolved) else {
-        fail err("Run inside Contents/MacOS")
+    let .Some(app) = app_updater.macos_app_bundle_from_exe(resolved) else {
+        fail app_updater.err("Run inside Contents/MacOS")
     }
     let updater = Updater {
         repo: args[0u64].clone()
@@ -52,12 +52,12 @@ pub fn main() {
                 try {
                     std.sys.Stdio.write_out(bytes.view_of())?
                 } catch {
-                    std.sys.IoError { .. } => fail err("Failed to write output")
+                    std.sys.IoError { .. } => fail app_updater.err("Failed to write output")
                 }
             }
             true
         } catch {
-            UpdaterError { message } => {
+            app_updater.UpdaterError { message } => {
                 std.sys.Stdio.eprintln("Error: $message")
                 false
             }

@@ -1,12 +1,12 @@
 namespace mac_app_updater
 
-fn req_str_field(data: std.json.Value, key: str) -> str fails { UpdaterError } {
+fn req_str_field(data: std.json.Value, key: str) -> str fails { app_updater.UpdaterError } {
     if data.get_view(key) is .Some(v) {
         if v.as_str() is .Some(s) {
             return s
         }
     }
-    fail err("Missing updater parameter")
+    fail app_updater.err("Missing updater parameter")
 }
 
 fn opt_str_field(data: std.json.Value, key: str) -> Option<str> {
@@ -36,9 +36,9 @@ fn default_flake_dir() -> str needs { std.sys.Env } {
 
 pub fn handle_cabi_request(
     input: [u8],
-) -> str needs { std.sys.Env, std.sys.Fs, std.sys.Process, UpdaterBridge } fails { UpdaterError } {
+) -> str needs { std.sys.Env, std.sys.Fs, std.sys.Process, UpdaterBridge } fails { app_updater.UpdaterError } {
     let data = try { std.json.Value.parse_bytes(input)? } catch {
-        std.json.Bad { .. } => fail err("Invalid updater request")
+        std.json.Bad { .. } => fail app_updater.err("Invalid updater request")
     }
     let action = req_str_field(data, "action")?
     if action == "store" {
@@ -59,7 +59,7 @@ pub fn handle_cabi_request(
         let pid = match opt_u64_field(data, "pid") {
             .Some(raw_pid) => {
                 if raw_pid > 4294967295u64 {
-                    fail err("Invalid parent PID")
+                    fail app_updater.err("Invalid parent PID")
                 }
                 raw_pid.to_u32()
             }
@@ -67,7 +67,7 @@ pub fn handle_cabi_request(
         }
         Option.Some((ver, pid))
     } else {
-        fail err("Unknown update action")
+        fail app_updater.err("Unknown update action")
     }
     let status = updater.check(install)?
     status.to_json()
@@ -80,7 +80,7 @@ pub fn mac_app_updater_v1(input: [u8], mut output: [u8]) -> u64 {
         let reply = try {
             handle_cabi_request(input)?
         } catch {
-            UpdaterError { message } => "{\"error\":${std.json.encode(message)}}"
+            app_updater.UpdaterError { message } => "{\"error\":${std.json.encode(message)}}"
         }
         let reply_bytes = std.bytes.of_str(reply)
         if reply_bytes.len() > output.len() {

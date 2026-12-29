@@ -16,4 +16,5 @@ Package {
             c_flags: ["-std=c11", "-O2", "-Wall", "-Wextra"]
         }
     }
+    deps: [Dep { name: "app_updater", source: .Path { path: "./app_updater" }, caps: [.Env, .Fs, .Process] }]
 }

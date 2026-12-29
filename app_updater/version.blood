@@ -1,4 +1,4 @@
-namespace mac_app_updater
+namespace app_updater
 
 /// Pure SemVer 2.0.0 version with precedence comparison (ignoring build metadata).
 @derive(Eq)

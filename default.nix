@@ -14,7 +14,8 @@ stdenv.mkDerivation {
       let
         rel = lib.removePrefix (toString ./. + "/") (toString path);
       in
-      rel == "package.blood"
+      builtins.elem rel [ "package.blood" "package.lock" "workspace.blood" "app_updater" ]
+      || (lib.hasPrefix "app_updater/" rel && lib.hasSuffix ".blood" rel)
       || rel == "sign.swift"
       || rel == "src"
       || (lib.hasPrefix "src/" rel && lib.hasSuffix ".blood" rel)

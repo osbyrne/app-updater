@@ -78,7 +78,7 @@ fn run_swap_test(pid: u32, dir: str, target: str, opener: str, max_wait: u32) ->
 
 fn dead_pid() -> u32 needs { std.sys.Process } {
     // Spawn a short-lived shell that prints its own PID and exits immediately.
-    let pid_str = try { run_cmd("/bin/sh", ["-c", "echo $$"])? } catch { UpdaterError { .. } => "999999" }
+    let pid_str = try { run_cmd("/bin/sh", ["-c", "echo $$"])? } catch { app_updater.UpdaterError { .. } => "999999" }
     let parsed = try { std.num.parse_u64(pid_str)? } catch {
         std.Malformed { .. } => 999999u64
         std.Overflow { .. } => 999999u64
@@ -87,20 +87,20 @@ fn dead_pid() -> u32 needs { std.sys.Process } {
 }
 
 test "bundle_path" {
-    assert macos_app_bundle_from_exe("/Applications/My App.app/Contents/MacOS/helper") == .Some("/Applications/My App.app")
-    assert macos_app_bundle_from_exe("/tmp/helper") is .None
+    assert app_updater.macos_app_bundle_from_exe("/Applications/My App.app/Contents/MacOS/helper") == .Some("/Applications/My App.app")
+    assert app_updater.macos_app_bundle_from_exe("/tmp/helper") is .None
 }
 
 test "selects_only_unique_safe_root_input" {
     let lock1 = std.json.Value.parse("{\"root\":\"root\",\"nodes\":{\"root\":{\"inputs\":{\"my_store\":\"store\"}},\"store\":{\"locked\":{\"type\":\"github\",\"owner\":\"example\",\"repo\":\"app\"}}}}")?
-    assert flake_input(lock1, "example/app") == .Some("my_store")
-    assert flake_input(lock1, "other/app") is .None
+    assert app_updater.flake_input(lock1, "example/app") == .Some("my_store")
+    assert app_updater.flake_input(lock1, "other/app") is .None
 
     let lock2 = std.json.Value.parse("{\"root\":\"root\",\"nodes\":{\"root\":{\"inputs\":{\"my_store\":\"store\",\"second\":\"store\"}},\"store\":{\"locked\":{\"type\":\"github\",\"owner\":\"example\",\"repo\":\"app\"}}}}")?
-    assert flake_input(lock2, "example/app") is .None
+    assert app_updater.flake_input(lock2, "example/app") is .None
 
     let lock3 = std.json.Value.parse("{\"root\":\"root\",\"nodes\":{\"root\":{\"inputs\":{\"--help\":\"store\"}},\"store\":{\"locked\":{\"type\":\"github\",\"owner\":\"example\",\"repo\":\"app\"}}}}")?
-    assert flake_input(lock3, "example/app") is .None
+    assert app_updater.flake_input(lock3, "example/app") is .None
 }
 
 test "requires_exact_release_and_digest" {
@@ -109,52 +109,52 @@ test "requires_exact_release_and_digest" {
     let url = "https://github.com/example/app/releases/download/v1.2.3/App-1.2.3.dmg"
 
     let no_sig = std.json.Value.parse("{\"tag_name\":\"v1.2.3\",\"assets\":[{\"name\":\"App-1.2.3.dmg\",\"browser_download_url\":\"$url\",\"digest\":\"$digest\"}]}")?
-    let no_sig_ok = try { let _ = select_asset(no_sig, "example/app", pattern)? ; true } catch { UpdaterError { .. } => false }
+    let no_sig_ok = try { let _ = app_updater.select_asset(no_sig, "example/app", pattern)? ; true } catch { app_updater.UpdaterError { .. } => false }
     assert !no_sig_ok
 
     let valid = std.json.Value.parse(sample_release_json("v1.2.3", "1.2.3"))?
-    let selected = select_asset(valid, "example/app", pattern)?
+    let selected = app_updater.select_asset(valid, "example/app", pattern)?
     assert selected.url == url
 
-    let bad_repo = try { let _ = select_asset(valid, "other/app", pattern)? ; true } catch { UpdaterError { .. } => false }
+    let bad_repo = try { let _ = app_updater.select_asset(valid, "other/app", pattern)? ; true } catch { app_updater.UpdaterError { .. } => false }
     assert !bad_repo
 
     let bad_size = std.json.Value.parse("{\"tag_name\":\"v1.2.3\",\"assets\":[{\"name\":\"App-1.2.3.dmg\",\"browser_download_url\":\"$url\",\"digest\":\"$digest\"},{\"name\":\"App-1.2.3.dmg.sig\",\"browser_download_url\":\"$url.sig\",\"size\":65}]}")?
-    let bad_size_ok = try { let _ = select_asset(bad_size, "example/app", pattern)? ; true } catch { UpdaterError { .. } => false }
+    let bad_size_ok = try { let _ = app_updater.select_asset(bad_size, "example/app", pattern)? ; true } catch { app_updater.UpdaterError { .. } => false }
     assert !bad_size_ok
 
     let no_digest = std.json.Value.parse("{\"tag_name\":\"v1.2.3\",\"assets\":[{\"name\":\"App-1.2.3.dmg\",\"browser_download_url\":\"$url\",\"digest\":null},{\"name\":\"App-1.2.3.dmg.sig\",\"browser_download_url\":\"$url.sig\",\"size\":64}]}")?
-    let no_digest_ok = try { let _ = select_asset(no_digest, "example/app", pattern)? ; true } catch { UpdaterError { .. } => false }
+    let no_digest_ok = try { let _ = app_updater.select_asset(no_digest, "example/app", pattern)? ; true } catch { app_updater.UpdaterError { .. } => false }
     assert !no_digest_ok
 }
 
 test "release_precedence" {
-    assert parse_version("1.0")? == parse_version("1.0.0")?
-    assert parse_version("v1.10.0")?.cmp_precedence(parse_version("1.9.9")?) > 0i32
-    assert parse_version("1.0.0")?.cmp_precedence(parse_version("1.0.0-beta.1")?) > 0i32
-    assert parse_version("1.0.0-beta.11")?.cmp_precedence(parse_version("1.0.0-beta.2")?) > 0i32
-    let invalid = try { let _ = parse_version("../1.0.0")? ; true } catch { UpdaterError { .. } => false }
+    assert app_updater.parse_version("1.0")? == app_updater.parse_version("1.0.0")?
+    assert app_updater.parse_version("v1.10.0")?.cmp_precedence(app_updater.parse_version("1.9.9")?) > 0i32
+    assert app_updater.parse_version("1.0.0")?.cmp_precedence(app_updater.parse_version("1.0.0-beta.1")?) > 0i32
+    assert app_updater.parse_version("1.0.0-beta.11")?.cmp_precedence(app_updater.parse_version("1.0.0-beta.2")?) > 0i32
+    let invalid = try { let _ = app_updater.parse_version("../1.0.0")? ; true } catch { app_updater.UpdaterError { .. } => false }
     assert !invalid
 }
 
 test "plans_and_approves_github_updates_purely" {
     let release = std.json.Value.parse(sample_release_json("v1.2.0", "1.2.0"))?
-    let newer = plan_github_update("1.1.0", release, "example/app", "App-{version}.dmg")?
+    let newer = app_updater.plan_github_update("1.1.0", release, "example/app", "App-{version}.dmg")?
     assert newer.update is .Some(_)
-    let _ = approve_release(newer, "1.2.0")?
-    let wrong = try { let _ = approve_release(newer, "1.1.9")? ; true } catch { UpdaterError { .. } => false }
+    let _ = app_updater.approve_release(newer, "1.2.0")?
+    let wrong = try { let _ = app_updater.approve_release(newer, "1.1.9")? ; true } catch { app_updater.UpdaterError { .. } => false }
     assert !wrong
 
-    let up_to_date = plan_github_update("1.2.0", release, "example/app", "App-{version}.dmg")?
+    let up_to_date = app_updater.plan_github_update("1.2.0", release, "example/app", "App-{version}.dmg")?
     assert up_to_date.update is .None
-    let none_ok = try { let _ = approve_release(up_to_date, "1.2.0")? ; true } catch { UpdaterError { .. } => false }
+    let none_ok = try { let _ = app_updater.approve_release(up_to_date, "1.2.0")? ; true } catch { app_updater.UpdaterError { .. } => false }
     assert !none_ok
 }
 
 test "status_json_schema_matches_wire_contract" {
-    assert Status.GitHub { current: "1.0.0", available: .Some("1.1.0") }.to_json()
+    assert app_updater.Status.GitHub { current: "1.0.0", available: .Some("1.1.0") }.to_json()
         == "{\"channel\":\"github\",\"current\":\"1.0.0\",\"available\":\"1.1.0\"}"
-    assert Status.Nix { current: "1.0.0", input: .Some("store"), managed: true }.to_json()
+    assert app_updater.Status.Nix { current: "1.0.0", input: .Some("store"), managed: true }.to_json()
         == "{\"channel\":\"nix\",\"current\":\"1.0.0\",\"input\":\"store\",\"managed\":true}"
 }
 
@@ -164,7 +164,7 @@ test "base64_roundtrip_and_strict_rejections" {
     assert encoded == "aGVsbG8gd29ybGQh"
     let decoded = decode_base64("  $encoded\n")?
     assert decoded == sample
-    let bad = try { let _ = decode_base64("abc")? ; true } catch { UpdaterError { .. } => false }
+    let bad = try { let _ = decode_base64("abc")? ; true } catch { app_updater.UpdaterError { .. } => false }
     assert !bad
 }
 
@@ -180,7 +180,7 @@ test "only_a_signature_by_the_installed_key_authorizes_the_exact_image" {
         let (_, other_sig) = sign_with_seed(2u8, payload.view_of())
 
         std.sys.Fs.write(image, payload)?
-        let missing_key = try { verify_image_file(app, image, digest, sig.view_of())? ; true } catch { UpdaterError { .. } => false }
+        let missing_key = try { verify_image_file(app, image, digest, sig.view_of())? ; true } catch { app_updater.UpdaterError { .. } => false }
         assert !missing_key
 
         let key_file = std.path.join(app, KEY_PATH)
@@ -189,25 +189,25 @@ test "only_a_signature_by_the_installed_key_authorizes_the_exact_image" {
 
         verify_image_file(app, image, digest, sig.view_of())?
 
-        let short_sig = try { verify_image_file(app, image, digest, sig.view_of()[0u64..63u64])? ; true } catch { UpdaterError { .. } => false }
+        let short_sig = try { verify_image_file(app, image, digest, sig.view_of()[0u64..63u64])? ; true } catch { app_updater.UpdaterError { .. } => false }
         assert !short_sig
 
-        let wrong_key = try { verify_image_file(app, image, digest, other_sig.view_of())? ; true } catch { UpdaterError { .. } => false }
+        let wrong_key = try { verify_image_file(app, image, digest, other_sig.view_of())? ; true } catch { app_updater.UpdaterError { .. } => false }
         assert !wrong_key
 
-        let wrong_digest = try { verify_image_file(app, image, "0000000000000000000000000000000000000000000000000000000000000000", sig.view_of())? ; true } catch { UpdaterError { .. } => false }
+        let wrong_digest = try { verify_image_file(app, image, "0000000000000000000000000000000000000000000000000000000000000000", sig.view_of())? ; true } catch { app_updater.UpdaterError { .. } => false }
         assert !wrong_digest
 
         let tampered = std.bytes.of_str("tampered")
         std.sys.Fs.write(image, tampered)?
         let forged_digest = sha256_hex_str(tampered.view_of())
-        let forged = try { verify_image_file(app, image, forged_digest, sig.view_of())? ; true } catch { UpdaterError { .. } => false }
+        let forged = try { verify_image_file(app, image, forged_digest, sig.view_of())? ; true } catch { app_updater.UpdaterError { .. } => false }
         assert !forged
 
         // Reject small-order / weak Ed25519 keys.
         let zeros = std.buf.filled<u8>(32u64, 0u8)
         let weak_b64 = encode_base64(std.buf.slice<u8>(zeros, 0u64, 32u64))
-        let weak_ok = try { let _ = parse_public_key(weak_b64)? ; true } catch { UpdaterError { .. } => false }
+        let weak_ok = try { let _ = parse_public_key(weak_b64)? ; true } catch { app_updater.UpdaterError { .. } => false }
         assert !weak_ok
     }
 }
@@ -269,7 +269,7 @@ test "cryptokit_signatures_interoperate_and_are_isolated_per_app" {
                     verify_image_file(target_app, std.path.join(src_app, "test.dmg"), digest, sig.view_of())?
                     true
                 } catch {
-                    UpdaterError { .. } => false
+                    app_updater.UpdaterError { .. } => false
                 }
                 assert ok == (src_app == target_app)
             }
@@ -302,42 +302,42 @@ test "ensure_writable_is_stateless_and_checks_bundle_and_parent" {
         assert entries[0u64].name == "Demo.app"
 
         assert UpdaterBridge.chmod_path(std.bytes.of_str(app).view_of(), 0o555u32) == 0i32
-        let ro_app = try { ensure_writable(app)? ; true } catch { UpdaterError { .. } => false }
+        let ro_app = try { ensure_writable(app)? ; true } catch { app_updater.UpdaterError { .. } => false }
         assert !ro_app
         assert UpdaterBridge.chmod_path(std.bytes.of_str(app).view_of(), 0o755u32) == 0i32
 
         assert UpdaterBridge.chmod_path(std.bytes.of_str(root).view_of(), 0o555u32) == 0i32
-        let ro_parent = try { ensure_writable(app)? ; true } catch { UpdaterError { .. } => false }
+        let ro_parent = try { ensure_writable(app)? ; true } catch { app_updater.UpdaterError { .. } => false }
         assert !ro_parent
         assert UpdaterBridge.chmod_path(std.bytes.of_str(root).view_of(), 0o755u32) == 0i32
     }
 }
 
 test "select_single_app_and_bundle_identity" {
-    let empty_ok = try { let _ = select_single_app([])? ; true } catch { UpdaterError { .. } => false }
+    let empty_ok = try { let _ = app_updater.select_single_app([])? ; true } catch { app_updater.UpdaterError { .. } => false }
     assert !empty_ok
-    let file_ok = try { let _ = select_single_app([AppEntry { path: "/mnt/App.app", is_dir: false }])? ; true } catch { UpdaterError { .. } => false }
+    let file_ok = try { let _ = app_updater.select_single_app([app_updater.AppEntry { path: "/mnt/App.app", is_dir: false }])? ; true } catch { app_updater.UpdaterError { .. } => false }
     assert !file_ok
     let two_ok = try {
-        let _ = select_single_app([
-            AppEntry { path: "/mnt/A.app", is_dir: true },
-            AppEntry { path: "/mnt/B.app", is_dir: true },
+        let _ = app_updater.select_single_app([
+            app_updater.AppEntry { path: "/mnt/A.app", is_dir: true },
+            app_updater.AppEntry { path: "/mnt/B.app", is_dir: true },
         ])?
         true
-    } catch { UpdaterError { .. } => false }
+    } catch { app_updater.UpdaterError { .. } => false }
     assert !two_ok
-    let picked = select_single_app([
-        AppEntry { path: "/mnt/Applications", is_dir: false },
-        AppEntry { path: "/mnt/App.app", is_dir: true },
+    let picked = app_updater.select_single_app([
+        app_updater.AppEntry { path: "/mnt/Applications", is_dir: false },
+        app_updater.AppEntry { path: "/mnt/App.app", is_dir: true },
     ])?
     assert picked == "/mnt/App.app"
 
-    let expected = BundleIdentity { bundle_id: "com.example.app", version: "1.2.3" }
-    validate_bundle_identity(expected, BundleIdentity { bundle_id: "com.example.app", version: "1.2.3" })?
+    let expected = app_updater.BundleIdentity { bundle_id: "com.example.app", version: "1.2.3" }
+    app_updater.validate_bundle_identity(expected, app_updater.BundleIdentity { bundle_id: "com.example.app", version: "1.2.3" })?
     let bad_id = try {
-        validate_bundle_identity(expected, BundleIdentity { bundle_id: "com.other.app", version: "1.2.3" })?
+        app_updater.validate_bundle_identity(expected, app_updater.BundleIdentity { bundle_id: "com.other.app", version: "1.2.3" })?
         true
-    } catch { UpdaterError { .. } => false }
+    } catch { app_updater.UpdaterError { .. } => false }
     assert !bad_id
 }
 
@@ -466,7 +466,7 @@ test "extract_app_mounts_extracts_and_detaches_cleanly_on_success_and_error" {
         let empty_dmg = std.path.join(dmg_dir, "empty.dmg")
         let _ = run_cmd("/usr/bin/hdiutil", ["create", "-srcfolder", empty_src.clone(), "-format", "UDRO", empty_dmg.clone()])?
         let dest2 = std.path.join(out, "missing.app")
-        let failed = try { extract_app(empty_dmg, dest2)? ; false } catch { UpdaterError { .. } => true }
+        let failed = try { extract_app(empty_dmg, dest2)? ; false } catch { app_updater.UpdaterError { .. } => true }
         assert failed
         assert !(std.sys.Fs.exists(dest2)?)
     }
@@ -505,7 +505,7 @@ test "malformed_cabi_requests_return_errors_without_overflow" {
 
 test "recognizes_apfs_managed_store_apps_from_index" {
     let index = std.json.Value.parse("{\"MacClean.app\":\"/nix/store/abc-macclean-0.11.1/Applications/MacClean.app\",\"Fake.app\":\"/Applications/Fake.app\"}")?
-    assert managed_store_target(index, "MacClean.app") == .Some("/nix/store/abc-macclean-0.11.1/Applications/MacClean.app")
-    assert managed_store_target(index, "Fake.app") is .None
-    assert managed_store_target(index, "Missing.app") is .None
+    assert app_updater.managed_store_target(index, "MacClean.app") == .Some("/nix/store/abc-macclean-0.11.1/Applications/MacClean.app")
+    assert app_updater.managed_store_target(index, "Fake.app") is .None
+    assert app_updater.managed_store_target(index, "Missing.app") is .None
 }

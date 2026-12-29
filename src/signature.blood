@@ -7,13 +7,13 @@ pub struct VerifyingKey {
     pub bytes: Vec<u8>
 }
 
-pub fn parse_public_key(encoded: str) -> VerifyingKey needs { UpdaterBridge } fails { UpdaterError } {
+pub fn parse_public_key(encoded: str) -> VerifyingKey needs { UpdaterBridge } fails { app_updater.UpdaterError } {
     let bytes = decode_base64(encoded)?
     if bytes.len() != 32u64 {
-        fail err("Invalid update key length")
+        fail app_updater.err("Invalid update key length")
     }
     if UpdaterBridge.ed25519_pubkey_valid(bytes.view_of()) != 0i32 {
-        fail err("Invalid update verification key")
+        fail app_updater.err("Invalid update verification key")
     }
     VerifyingKey { bytes }
 }
@@ -23,37 +23,37 @@ pub fn verify_bytes(
     bytes: [u8],
     digest: str,
     signature: [u8],
-) needs { UpdaterBridge } fails { UpdaterError } {
+) needs { UpdaterBridge } fails { app_updater.UpdaterError } {
     if signature.len() != 64u64 {
-        fail err("Invalid Ed25519 signature length")
+        fail app_updater.err("Invalid Ed25519 signature length")
     }
     let digest_bytes = std.bytes.of_str(digest)
     if UpdaterBridge.sha256_verify(bytes, digest_bytes.view_of()) != 0i32 {
-        fail err("Release checksum mismatch")
+        fail app_updater.err("Release checksum mismatch")
     }
     if UpdaterBridge.ed25519_verify(key.bytes.view_of(), bytes, signature) != 0i32 {
-        fail err("Release Ed25519 signature verification failed")
+        fail app_updater.err("Release Ed25519 signature verification failed")
     }
 }
 
-pub fn read_public_key(app: str) -> VerifyingKey needs { std.sys.Fs, UpdaterBridge } fails { UpdaterError } {
+pub fn read_public_key(app: str) -> VerifyingKey needs { std.sys.Fs, UpdaterBridge } fails { app_updater.UpdaterError } {
     let path = std.path.join(app, KEY_PATH)
     let encoded = try { std.sys.Fs.read_text(path)? } catch {
-        std.sys.IoError { .. } => fail err("This app is missing its update verification key")
-        std.Malformed { .. } => fail err("This app is missing its update verification key")
+        std.sys.IoError { .. } => fail app_updater.err("This app is missing its update verification key")
+        std.Malformed { .. } => fail app_updater.err("This app is missing its update verification key")
     }
     parse_public_key(encoded)?
 }
 
-pub fn read_bounded(image: str) -> Vec<u8> needs { std.sys.Fs } fails { UpdaterError } {
+pub fn read_bounded(image: str) -> Vec<u8> needs { std.sys.Fs } fails { app_updater.UpdaterError } {
     let st = try { std.sys.Fs.stat(image)? } catch {
-        std.sys.IoError { .. } => fail err("Failed to read release image")
+        std.sys.IoError { .. } => fail app_updater.err("Failed to read release image")
     }
     if st.len > MAX_IMAGE_BYTES {
-        fail err("Release exceeds the 512 MiB verification limit")
+        fail app_updater.err("Release exceeds the 512 MiB verification limit")
     }
     let buf = try { std.sys.Fs.read_regular_bounded(image, MAX_IMAGE_BYTES)? } catch {
-        std.sys.IoError { .. } => fail err("Release exceeds the 512 MiB verification limit")
+        std.sys.IoError { .. } => fail app_updater.err("Release exceeds the 512 MiB verification limit")
     }
     buf.into_vec()
 }
@@ -63,7 +63,7 @@ pub fn verify_image_file(
     image: str,
     digest: str,
     signature: [u8],
-) needs { std.sys.Fs, UpdaterBridge } fails { UpdaterError } {
+) needs { std.sys.Fs, UpdaterBridge } fails { app_updater.UpdaterError } {
     let key = read_public_key(app)?
     let bytes = read_bounded(image)?
     verify_bytes(key, bytes.view_of(), digest, signature)?
