@@ -1,6 +1,6 @@
 Package {
     name: "app_updater_macos"
-    version: "0.1.0"
+    version: "1.0.0"
     src: "src"
     caps: [.Process, .Stdio, .Env, .Fs]
     entry: "app_updater_macos.main"

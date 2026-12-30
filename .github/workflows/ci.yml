@@ -21,6 +21,16 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v6
+      - name: Verify SemVer consistency
+        shell: python
+        run: |
+          import os, subprocess, sys
+          ref_name = os.environ.get('GITHUB_REF_NAME', '')
+          ref_type = os.environ.get('GITHUB_REF_TYPE', '')
+          args = [sys.executable, 'scripts/check-version.py']
+          if ref_type == 'tag':
+              args.append(ref_name)
+          subprocess.run(args, check=True)
       - name: Install pinned compiler
         shell: python
         run: |
