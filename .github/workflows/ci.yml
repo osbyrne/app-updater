@@ -1,0 +1,58 @@
+name: Updater verification
+on: [push, pull_request, workflow_dispatch]
+permissions:
+  contents: read
+jobs:
+  verify:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-15
+            archive: macos-arm64.tar.gz
+            sha: c25990eff1787df0a1be04a66173f5f46c32d0c9c90766ec3b28a70d6f17d5c4
+          - os: ubuntu-latest
+            archive: linux-x86_64.tar.gz
+            sha: f2189452575967f00d754e8a9c67dc6a915f9d8e8110b65514dcf52547e20b7b
+          - os: windows-latest
+            archive: windows-x86_64.zip
+            sha: 52292dd17861f8f33edab7b8f395e52487d184c5da01c6e2392d2cb2132cfbff
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v6
+      - name: Install pinned compiler
+        shell: python
+        run: |
+          import hashlib, os, pathlib, shutil, urllib.request
+          name = 'blood-0.0.22-${{ matrix.archive }}'
+          dest = pathlib.Path(os.environ['RUNNER_TEMP']) / 'compiler'
+          with urllib.request.urlopen('https://github.com/anomalyco/blood/releases/download/v0.0.22/' + name) as response:
+              data = response.read()
+          assert hashlib.sha256(data).hexdigest() == '${{ matrix.sha }}'
+          pathlib.Path(name).write_bytes(data)
+          shutil.unpack_archive(name, dest)
+          with open(os.environ['GITHUB_PATH'], 'a') as path:
+              print(dest / 'bin' if os.name == 'nt' else dest, file=path)
+      - name: Test portable package in isolation
+        shell: bash
+        run: |
+          cp -R app_updater "$RUNNER_TEMP/portable"
+          cd "$RUNNER_TEMP/portable"
+          blood check
+          blood test
+      - name: Test Apple bridge, swaps and bindings
+        if: runner.os == 'macOS'
+        run: |
+          blood check
+          blood lint
+          blood test
+          swift test
+          cargo test --manifest-path bindings/rust/Cargo.toml
+          python3 Tests/test_lock.py
+          python3 Tests/test_swap.py
+      - name: Install and reopen signed Windows fixture
+        if: runner.os == 'Windows'
+        run: |
+          dotnet tool install --global wix --version 5.0.2
+          ./Tests/windows.ps1
