@@ -50,7 +50,7 @@ try {
 }
 '@
     $command = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($waiter.Replace('STATE', $encoded)))
-    $child = Start-Process -PassThru -FilePath "$PSHOME\powershell.exe" -WindowStyle Hidden -WorkingDirectory $env:TEMP -ArgumentList @('-NoProfile','-NonInteractive','-EncodedCommand',$command)
+    $child = Start-Process -PassThru -FilePath "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe" -WindowStyle Hidden -WorkingDirectory $env:TEMP -ArgumentList @('-NoProfile','-NonInteractive','-EncodedCommand',$command)
     for ($i=0; $i -lt 100; $i++) {
         if ($child.HasExited) { throw 'Installer helper unavailable or another update is running' }
         if (Test-Path -LiteralPath "$dir\ready") { return }

@@ -52,6 +52,7 @@ jobs:
           python3 Tests/test_lock.py
           python3 Tests/test_swap.py
       - name: Install and reopen signed Windows fixture
+        shell: powershell
         if: runner.os == 'Windows'
         run: |
           dotnet tool install --global wix --version 5.0.2
