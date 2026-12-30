@@ -537,3 +537,18 @@ test "recognizes_apfs_managed_store_apps_from_index" {
     assert app_updater.managed_store_target(index, "Fake.app") is .None
     assert app_updater.managed_store_target(index, "Missing.app") is .None
 }
+
+test "cancel before handoff gives a typed error" {
+    provide { std.sys.Host, UpdaterBridge } {
+        let dir = make_temp_dir("session-test")?
+        defer remove_dir_all_force(dir)
+        app_updater.checkpoint(dir, "downloading")?
+        assert std.sys.Fs.read_text(std.path.join(dir, "phase"))? == "downloading"
+        std.sys.Fs.write(std.path.join(dir, "cancel"), std.bytes.of_str(""))?
+        let rejected = try {
+            app_updater.checkpoint(dir, "installing")?
+            false
+        } catch { e => e.kind == .Cancelled }
+        assert rejected
+    }
+}

@@ -244,7 +244,7 @@ pub fn extract_app(
         let _ = app_updater.run_cmd("/usr/bin/ditto", [source, destination.clone()])?
         Option.None
     } catch {
-        app_updater.UpdaterError { message } => Option.Some(app_updater.UpdaterError { message })
+        e => Option.Some(e)
     }
 
     attached = false
@@ -261,6 +261,7 @@ fn acquire_and_extract(
     key: VerifyingKey,
     asset: app_updater.Asset,
     sig: [u8],
+    session: str,
     downloaded: Option<str>,
     destination: str,
 ) needs { std.sys.Env, std.sys.Fs, std.sys.Process, UpdaterBridge } fails { app_updater.UpdaterError } {
@@ -287,6 +288,7 @@ fn acquire_and_extract(
         "/usr/bin/curl",
         ["-q", "-fsSL", "--proto", "=https", "--max-time", "600", "--max-filesize", max_size, "-o", dmg_path.clone(), asset.url.clone()],
     )?
+    app_updater.checkpoint(session, "verifying")?
     let bytes = read_bounded(dmg_path)?
     verify_bytes(key, bytes.view_of(), asset.digest, sig)?
     extract_app(dmg_path, destination)?
@@ -311,7 +313,7 @@ fn spawn_swap(pid: u32, handoff_dir: str, target: str) needs { UpdaterBridge } f
     let dir_bytes = std.bytes.of_str(handoff_dir)
     let target_bytes = std.bytes.of_str(target)
     if UpdaterBridge.spawn_swap(pid, script_bytes.view_of(), dir_bytes.view_of(), target_bytes.view_of()) != 0i32 {
-        fail app_updater.err("Failed to launch swap helper")
+        fail app_updater.failure(.Handoff, "Cannot lock both bundles on the same volume or start the updater")
     }
 }
 
@@ -321,7 +323,9 @@ pub fn stage_install(
     approved: str,
     pid: u32,
     downloaded: Option<str>,
+    session: str,
 ) needs { std.sys.Env, std.sys.Fs, std.sys.Process, UpdaterBridge } fails { app_updater.UpdaterError } {
+    app_updater.checkpoint(session, "downloading")?
     ensure_writable(app)?
     let key = read_public_key(app)?
     let expected_id = plist_value(app, "CFBundleIdentifier")?
@@ -340,9 +344,10 @@ pub fn stage_install(
     }
 
     let staged = std.path.join(handoff, "new.app")
-    acquire_and_extract(key, asset, sig.view_of(), downloaded, staged)?
+    acquire_and_extract(key, asset, sig.view_of(), session, downloaded, staged)?
     let expected = app_updater.BundleIdentity { bundle_id: expected_id, version: approved.clone() }
     verify_staged_app(staged, expected)?
+    app_updater.checkpoint(session, "installing")?
     spawn_swap(pid, handoff, app)?
     handed_off = true
 }

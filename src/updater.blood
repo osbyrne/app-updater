@@ -4,6 +4,7 @@ pub struct Updater {
     pub repo: str
     pub dmg_pattern: str
     pub app: str
+    pub session: str = ""
     pub flake: str
 }
 
@@ -69,7 +70,7 @@ fn resolve_operation(
     let apfs_managed = app_updater.is_apfs_managed_store_app(app)
     if app.starts_with("/nix/store") || apfs_managed {
         if !(op is .Check) {
-            fail app_updater.err("Use Nix to update this app")
+            fail app_updater.failure(.Managed, "Use Nix to update this app")
         }
         return check_nix(u, app, current, apfs_managed)?
     }
@@ -99,7 +100,7 @@ fn resolve_operation(
             if pid < 2u32 {
                 fail app_updater.err("Invalid parent PID")
             }
-            stage_install(app, selected, version, pid, downloaded)?
+            stage_install(app, selected, version, pid, downloaded, u.session)?
         }
     }
 

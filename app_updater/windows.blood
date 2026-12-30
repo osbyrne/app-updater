@@ -12,15 +12,24 @@ if (!(Test-Path -LiteralPath $verifier -PathType Leaf)) { throw 'Missing install
 $dir = Join-Path ([IO.Path]::GetTempPath()) ([Guid]::NewGuid().ToString())
 New-Item -ItemType Directory -Path $dir | Out-Null
 try {
+    function Checkpoint([string]$phase) {
+        if ($session) {
+            [IO.File]::WriteAllText((Join-Path $session 'phase'), $phase)
+            if (Test-Path -LiteralPath (Join-Path $session 'cancel')) { throw 'Update cancelled' }
+        }
+    }
+    Checkpoint downloading
     $file = Join-Path $dir 'update.msi'
     $curl = "$env:SystemRoot\System32\curl.exe"
     & $curl -q -fsSL --proto '=https' --max-time 30 --max-filesize 64 -o "$file.sig" "$url.sig"
     if ($LASTEXITCODE) { throw 'Signature download failed' }
     & $curl -q -fsSL --proto '=https' --max-time 600 --max-filesize 536870912 -o $file $url
     if ($LASTEXITCODE) { throw 'Installer download failed' }
+    Checkpoint verifying
     & $verifier $file "$file.sig" $version
     if ($LASTEXITCODE) { throw 'Installer signature, product or version mismatch' }
     if ((Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash -ne $digest) { throw 'Installer checksum mismatch' }
+    Checkpoint installing
     $state = @{ id=$gui.Id; start=$gui.StartTime.Ticks.ToString(); exe=$exe; file=$file; digest=$digest; ready="$dir\ready" } | ConvertTo-Json -Compress
     $encoded = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($state))
     $waiter = @'
@@ -63,9 +72,22 @@ try {
 }
 "#
 
-fn stage_msi(asset: Asset, gui_pid: u64, approved: str) needs { std.sys.Process } fails { UpdaterError } {
+fn stage_msi(asset: Asset, gui_pid: u64, approved: str, session: str) needs { std.sys.Process } fails { UpdaterError } {
     if !asset.url.ends_with(".msi") || !is_hex_sha256(asset.digest) { fail err("Invalid installer") }
+    for value in [asset.url.clone(), session.clone(), approved.clone()] {
+        if value.contains("‘") || value.contains("’") || value.contains("‚") || value.contains("‛") || value.contains("\n") || value.contains("\r") {
+            fail failure(.Request, "Unsupported PowerShell argument")
+        }
+    }
     let url = asset.url.replace("'", "''")
-    let script = "$$guiPid=$gui_pid; $$version='$approved'; $$url='$url'; $$digest='${asset.digest}';$MSI_STAGE"
-    let _ = run_cmd("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", script])?
+    let control = session.replace("'", "''")
+    let script = "$$session='$control'; $$guiPid=$gui_pid; $$version='$approved'; $$url='$url'; $$digest='${asset.digest}';$MSI_STAGE"
+    let _ = try { run_cmd("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", script])? } catch {
+        e => {
+            if e.message.contains("Update cancelled") { fail failure(.Cancelled, "Update cancelled") }
+            if e.message.contains("mismatch") { fail failure(.Verification, "Installer verification failed") }
+            if e.message.contains("Installer helper") { fail failure(.Handoff, "Installer helper unavailable") }
+            fail e
+        }
+    }
 }

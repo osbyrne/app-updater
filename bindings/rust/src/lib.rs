@@ -19,8 +19,23 @@ pub enum Action {
 }
 
 pub fn update(repo: &str, pattern: &str, action: Action) -> io::Result<Outcome> {
+    update_with_session(repo, pattern, action, None)
+}
+
+/// Supply a private per-operation directory. Read phase and create cancel there
+/// before handoff. Keep the directory alive until the call returns.
+pub fn update_with_session(
+    repo: &str,
+    pattern: &str,
+    action: Action,
+    session: Option<&std::path::Path>,
+) -> io::Result<Outcome> {
     let helper = env::current_exe()?.with_file_name("mac-app-updater");
     let mut command = Command::new(helper);
+    command.env_remove("APP_UPDATER_SESSION");
+    if let Some(dir) = session {
+        command.env("APP_UPDATER_SESSION", dir);
+    }
     if matches!(action, Action::OpenStore) {
         command.arg("store");
     } else {
@@ -34,6 +49,24 @@ pub fn update(repo: &str, pattern: &str, action: Action) -> io::Result<Outcome> 
     }
     let output = command.output()?;
     if !output.status.success() {
+        if let Ok(reply) = serde_json::from_slice::<serde_json::Value>(&output.stderr) {
+            let kind = match reply["code"].as_str() {
+                Some("request") => io::ErrorKind::InvalidInput,
+                Some("transport") => io::ErrorKind::ConnectionAborted,
+                Some("verification" | "changed") => io::ErrorKind::InvalidData,
+                Some("managed") => io::ErrorKind::PermissionDenied,
+                Some("cancelled") => io::ErrorKind::Interrupted,
+                Some("handoff") => io::ErrorKind::WouldBlock,
+                _ => io::ErrorKind::Other,
+            };
+            return Err(io::Error::new(
+                kind,
+                reply["error"]
+                    .as_str()
+                    .unwrap_or("Update failed")
+                    .to_owned(),
+            ));
+        }
         return Err(io::Error::other(
             String::from_utf8_lossy(&output.stderr).trim().to_owned(),
         ));

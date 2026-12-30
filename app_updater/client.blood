@@ -68,11 +68,11 @@ pub fn run_cmd(program: str, args: Vec<str>) -> str needs { std.sys.Process } fa
         std.sys.arg(mut cmd, a)
     }
     let out = try { std.sys.Process.run_status(cmd)? } catch {
-        std.sys.IoError { .. } => fail err("$program failed")
+        std.sys.IoError { .. } => fail failure(.Transport, "$program failed")
     }
     if !(out.status is .Code { code: 0u8 }) {
         let stderr = out.stderr.trim()
-        fail err("$program failed: $stderr")
+        fail failure(.Transport, "$program failed: $stderr")
     }
     out.stdout.trim().clone()
 }
@@ -88,6 +88,7 @@ pub struct Client {
     pub current: str
     pub channel: InstallChannel
     pub dmg: str
+    pub session: str = ""
     pub msi: str
 }
 
@@ -152,19 +153,19 @@ pub enum Handoff {
 }
 
 pub fn Client.install(c: Client, approved: str, gui_pid: u64, app: str) -> Handoff needs { std.sys.Process } fails { UpdaterError } {
-    if gui_pid < 2u64 || gui_pid > 2147483647u64 { fail err("Invalid GUI PID") }
+    if gui_pid < 2u64 || gui_pid > 2147483647u64 { fail failure(.Request, "Invalid GUI PID") }
     if c.channel == .MacOsApp && std.os.macos() {
-        let json = "{\"action\":\"install\",\"repo\":${std.json.encode(c.repo)},\"pattern\":${std.json.encode(c.dmg)},\"app\":${std.json.encode(app)},\"version\":${std.json.encode(approved)},\"pid\":$gui_pid}"
+        let json = "{\"session\":${std.json.encode(c.session)},\"action\":\"install\",\"repo\":${std.json.encode(c.repo)},\"pattern\":${std.json.encode(c.dmg)},\"app\":${std.json.encode(app)},\"version\":${std.json.encode(approved)},\"pid\":$gui_pid}"
         return .MacRequest { json }
     }
     if c.channel == .WindowsMsi && std.os.windows() {
         let .Some(release) = c.check()? else { fail err("No newer release") }
-        if release.version != approved { fail err("Release changed. Check again.") }
+        if release.version != approved { fail failure(.Changed, "Release changed. Check again.") }
         let .Some(asset) = release.asset else { fail err("Missing installer") }
-        stage_msi(asset, gui_pid, approved)?
+        stage_msi(asset, gui_pid, approved, c.session)?
         return .Restarting
     }
-    fail err("Use the existing installation manager")
+    fail failure(.Managed, "Use the existing installation manager")
 }
 
 const MANAGED_APPS_INDEX_FILE: str = ".nix-app-store-managed.json"

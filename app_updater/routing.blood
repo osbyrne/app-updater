@@ -216,13 +216,13 @@ pub fn select_asset(data: std.json.Value, repo: str, pattern: str) -> Asset fail
     }
 
     if !found_image {
-        fail err("Missing matching release image")
+        fail failure(.Verification, "Missing matching release image")
     }
     if !found_sig {
-        fail err("Missing matching Ed25519 release signature")
+        fail failure(.Verification, "Missing matching Ed25519 release signature")
     }
     let .Some(hex_digest) = digest else {
-        fail err("Missing release SHA-256")
+        fail failure(.Verification, "Missing release SHA-256")
     }
     Asset { url, digest: hex_digest }
 }
@@ -252,7 +252,7 @@ pub fn approve_release(plan: GitHubPlan, approved: str) -> Asset fails { Updater
         fail err("No newer release")
     }
     if candidate.version != approved {
-        fail err("Release changed. Check again.")
+        fail failure(.Changed, "Release changed. Check again.")
     }
     candidate.asset.clone()
 }
