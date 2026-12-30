@@ -18,7 +18,7 @@ A Blood library, bundled command, and C/Swift dynamic library for Apple Silicon 
 
 SHA-256 verification uses Apple `CommonCrypto` (`CC_SHA256`) and strict Ed25519 verification uses vendored Cure53-audited [Monocypher 4.0.2](https://monocypher.org/) (`monocypher-ed25519`), so the resulting binary and dylib link only `/usr/lib/libSystem.B.dylib`.
 
-Build the standalone helper with `blood build mac_app_updater.main --release --emit exe -o mac-app-updater`. Copy the binary into your app’s `Contents/MacOS` and sign it before signing the outer bundle. Blood apps can import `mac_app_updater` directly as a package dependency (`blood pkg add github:osbyrne/mac-app-updater@<rev>`).
+Build the standalone helper with `blood build mac_app_updater.main --release --emit exe -o mac-app-updater`. Copy the binary into your app’s `Contents/MacOS` and sign it before signing the outer bundle. Blood apps can import `mac_app_updater` directly as a package dependency (`blood pkg add github:osbyrne/app-updater@<rev>`).
 
 ```sh
 helper="Example.app/Contents/MacOS/mac-app-updater"
