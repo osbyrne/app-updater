@@ -12,6 +12,69 @@ For phase reporting, supply a private per-operation directory as `Client.session
 
 Run `cargo test --manifest-path bindings/rust/Cargo.toml` for the Rust binding. Run the Blood and Swift checks below from the workspace root.
 
+## Versioned distribution boundary
+
+`app-updater` is consumed as one versioned distribution, not rebuilt from source by every app. The distribution is platform-specific: `aarch64-darwin` is supported today, with one portable Blood core and thin platform artifacts. It is **not** one universal executable. Future Windows/Linux distributions will be separate targets in the same versioned contract.
+
+The macOS Nix flake exposes stable named outputs:
+
+| Output | Contents |
+| --- | --- |
+| `packages.<system>.app-updater-helper` | Standalone `bin/app-updater` (also `packages.<system>.app-updater` for compatibility) |
+| `packages.<system>.app-updater-dylib` | `lib/libapp_updater.dylib` with install name `@rpath/libapp_updater.dylib` |
+| `packages.<system>.app-updater-dist` | Complete distribution: helper, dylib, and `share/app-updater/manifest.json` |
+| `packages.<system>.default` | Compatibility alias for `app-updater-helper` |
+| `lib.macosArtifacts` | Named helper/library/distribution paths for consumers that need all pieces |
+
+`app-updater-dist` is the preferred consumer input. Its manifest is the source of truth for artifact paths:
+
+```json
+{
+  "schemaVersion": 1,
+  "name": "app-updater",
+  "version": "1.0.0",
+  "targetSystem": "aarch64-darwin",
+  "artifacts": {
+    "helper": { "path": "bin/app-updater", "type": "executable" },
+    "library": {
+      "path": "lib/libapp_updater.dylib",
+      "type": "mach-o-dylib",
+      "installName": "@rpath/libapp_updater.dylib"
+    },
+    "portable": {
+      "path": "share/app-updater/blood/app_updater",
+      "type": "blood-package"
+    }
+  }
+}
+```
+
+The `portable` artifact is the platform-independent `app_updater` Blood package used by Blood apps; it is the same source the platform artifacts are built from. The dylib is normalized to `@rpath/libapp_updater.dylib` **inside** the package. Consumers must not run `install_name_tool` on it. The distribution check (`nix build .#checks.aarch64-darwin.distribution`) verifies manifest metadata against `default.nix`/`package.blood`, artifact presence and types, the portable package version, the install name, and that no `/nix/store`, Swift, or Xcode paths leak into the artifacts.
+
+### Migrating a macOS consumer
+
+Point the consumer's flake input at `github:osbyrne/app-updater` and consume the distribution output instead of calling `build-library.sh`, reading a SwiftPM checkout, or copying from `lib/` by convention:
+
+```nix
+inputs.updater.url = "github:osbyrne/app-updater";
+
+let
+  updaterDist = updater.packages.${system}.app-updater-dist;
+  # Manifest paths are relative to the distribution root.
+  manifest = builtins.fromJSON (builtins.readFile "${updaterDist}/share/app-updater/manifest.json");
+in
+  # e.g. ${updaterDist}/${manifest.artifacts.library.path}
+```
+
+Shell-only bundle scripts can resolve the same contract:
+
+```sh
+updater_dist=$(nix build --no-link --print-out-paths .#app-updater-dist)
+cp "$updater_dist/lib/libapp_updater.dylib" "$APP/Contents/Frameworks/"
+```
+
+For non-Nix builds, `scripts/sync-updater.sh`-style vendoring of the portable `app_updater` Blood package remains a compatibility path for apps that compile Blood sources; release engineering should still publish a versioned distribution. No consumer should know app-updater's compiler version, internal build commands, or dylib install-name fixups.
+
 ## Apple Silicon macOS backend
 
 A Blood library, bundled command, and C/Swift dynamic library for Apple Silicon macOS (`aarch64-darwin`), extracted from [MacClean](https://github.com/osbyrne/macclean). Use an exact DMG filename pattern for Apple Silicon. The GitHub repository must publish stable semantic versions with GitHub SHA-256 asset digests, one code-signed app per disk image, and a detached Ed25519 signature alongside each image. Ad hoc macOS code signatures are supported.
@@ -45,7 +108,7 @@ Pin this repository by revision in Blood (`package.blood`) or Swift Package Mana
 
 Blood clients import `app_updater_macos` directly (no `dlopen` needed). Use `latest_release` for full GitHub metadata and `Updater.install_downloaded` when the host already downloads a DMG with progress and cancellation. The library independently rechecks the approved version, GitHub digest and signature.
 
-Swift clients depend on the `AppUpdater` product. Run `./build-library.sh "/path/to/Example.app/Contents/Frameworks/libapp_updater.dylib"` from the same checkout with `blood` on `PATH` (or `BLOOD_BIN` set). Sign the library before signing the app. The Swift module calls Blood in process through the versioned `app_updater_v1` C interface.
+Swift clients depend on the `AppUpdater` product. Bundle the dylib from the versioned `app-updater-dist` output (see [Versioned distribution boundary](#versioned-distribution-boundary)); do not run `./build-library.sh` or re-stamp the library with `install_name_tool`. Sign the copied library before signing the app. The Swift module calls Blood in process through the versioned `app_updater_v1` C interface.
 
 ```swift
 import AppUpdater

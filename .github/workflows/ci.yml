@@ -61,6 +61,26 @@ jobs:
           cargo test --manifest-path bindings/rust/Cargo.toml
           python3 Tests/test_lock.py
           python3 Tests/test_swap.py
+      - name: Install Nix
+        if: runner.os == 'macOS'
+        uses: cachix/install-nix-action@v32
+        with:
+          extra_nix_config: |
+            experimental-features = nix-command flakes
+      - name: Verify versioned distribution contract
+        if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          set -euo pipefail
+          dist="$(nix build .#app-updater-dist --no-link --print-out-paths)"
+          manifest="$dist/share/app-updater/manifest.json"
+          test -x "$dist/$(jq -r '.artifacts.helper.path' "$manifest")"
+          test -f "$dist/$(jq -r '.artifacts.library.path' "$manifest")"
+          test -f "$dist/$(jq -r '.artifacts.portable.path' "$manifest")/package.blood"
+          test "$(jq -r .version "$manifest")" = "$(python3 scripts/check-version.py)"
+          test "$(otool -D "$dist/$(jq -r '.artifacts.library.path' "$manifest")" | tail -1)" = "@rpath/libapp_updater.dylib"
+          ! otool -L "$dist/bin/app-updater" "$dist/$(jq -r '.artifacts.library.path' "$manifest")" | grep -q /nix/store
+          nix build .#checks.aarch64-darwin.distribution --no-link --print-build-logs
       - name: Install and reopen signed Windows fixture
         shell: powershell
         if: runner.os == 'Windows'

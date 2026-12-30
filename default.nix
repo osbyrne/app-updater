@@ -2,10 +2,20 @@
   lib,
   stdenv,
   blood,
+  cctools,
 }:
+let
+  version = "1.0.0";
+  artifactPaths = {
+    helper = "bin/app-updater";
+    library = "lib/libapp_updater.dylib";
+    manifest = "share/app-updater/manifest.json";
+  };
+  installName = "@rpath/libapp_updater.dylib";
+in
 stdenv.mkDerivation {
   pname = "app-updater";
-  version = "1.0.0";
+  inherit version;
 
   src = lib.cleanSourceWith {
     src = ./.;
@@ -26,6 +36,10 @@ stdenv.mkDerivation {
   dontConfigure = true;
   dontFixup = true;
   doCheck = true;
+
+  # cctools supplies install_name_tool on Darwin. The library is stamped with
+  # its final reusable identity here, so consumers never patch it themselves.
+  nativeBuildInputs = lib.optional stdenv.hostPlatform.isDarwin cctools;
 
   buildPhase = ''
     runHook preBuild
@@ -52,6 +66,15 @@ stdenv.mkDerivation {
     chmod 755 "$out/lib/libapp_updater.dylib" "$out/bin/app-updater"
     runHook postInstall
   '';
+
+  postInstall = lib.optionalString stdenv.hostPlatform.isDarwin ''
+    ${cctools}/bin/install_name_tool -id ${installName} "$out/lib/libapp_updater.dylib"
+  '';
+
+  passthru = {
+    inherit artifactPaths installName version;
+    targetSystem = "aarch64-darwin";
+  };
 
   meta = {
     description = "GitHub release and Nix App Store updates for Apple Silicon macOS apps";
