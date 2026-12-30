@@ -1,5 +1,5 @@
-name: Sign macOS releases
-description: Create detached Ed25519 signatures for the final DMG and ZIP files on a macOS runner
+name: Sign application releases
+description: Create detached Ed25519 signatures for the final DMG, MSI and ZIP files on a macOS runner
 inputs:
   directory:
     description: Directory containing the release files

@@ -175,10 +175,6 @@ fn is_hex_sha256(s: str) -> bool {
 }
 
 pub fn select_asset(data: std.json.Value, repo: str, pattern: str) -> Asset fails { UpdaterError } {
-    select_artifact(data, repo, pattern, true)?
-}
-
-fn select_artifact(data: std.json.Value, repo: str, pattern: str, signed: bool) -> Asset fails { UpdaterError } {
     let .Some(tag) = json_str_field(data, "tag_name") else {
         fail err("No release tag")
     }
@@ -222,7 +218,7 @@ fn select_artifact(data: std.json.Value, repo: str, pattern: str, signed: bool) 
     if !found_image {
         fail err("Missing matching release image")
     }
-    if signed && !found_sig {
+    if !found_sig {
         fail err("Missing matching Ed25519 release signature")
     }
     let .Some(hex_digest) = digest else {

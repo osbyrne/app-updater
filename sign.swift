@@ -21,8 +21,8 @@ func sign() throws {
 
     let directory = URL(fileURLWithPath: CommandLine.arguments[1], isDirectory: true)
     let files = try FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: [.isRegularFileKey])
-        .filter { ["zip", "dmg"].contains($0.pathExtension) }
-    guard files.contains(where: { $0.pathExtension == "dmg" }) else { fail("No disk image to sign") }
+        .filter { ["zip", "dmg", "msi"].contains($0.pathExtension) }
+    guard files.contains(where: { ["dmg", "msi"].contains($0.pathExtension) }) else { fail("No installer to sign") }
     for file in files {
         guard try file.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile == true else {
             fail("Expected a regular release file")
