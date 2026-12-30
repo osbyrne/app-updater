@@ -58,7 +58,22 @@ $script = (Get-Content -Raw "$root/app_updater/windows.blood").Split([string[]]@
 # Replace only the network source and installer UI for the hosted runner.
 $script = $script -replace '(?m)^    & \$curl .* -o ("?\$file(?:\.sig)?"?) ("?\$url(?:\.sig)?"?)\r?$', '    Copy-Item $2 -Destination $1'
 $script = $script.Replace("'/qb'", "'/qn'")
+$session = New-Item -ItemType Directory -Path "$PWD/session"
+New-Item -ItemType File -Path "$session/cancel" | Out-Null
+try {
+    & ([scriptblock]::Create($script))
+    throw 'Cancellation ignored'
+} catch { if ($_.Exception.Message -ne 'Update cancelled') { throw } }
+Remove-Item "$session/cancel"
+$partial = $script.Replace('Copy-Item $url -Destination $file', 'Set-Content -Path $file -Value partial; throw "Interrupted download"')
+if ($partial -eq $script) { throw 'Download fixture did not match' }
+try {
+    & ([scriptblock]::Create($partial))
+    throw 'Interrupted download accepted'
+} catch { if ($_.Exception.Message -ne 'Interrupted download') { throw } }
+if ($probe.HasExited -or (Test-Path "$dir/installed.txt")) { throw 'Failed update disturbed installation' }
 & ([scriptblock]::Create($script))
+if ((Get-Content "$session/phase") -ne 'installing') { throw 'Missing phase' }
 if (Test-Path "$dir/installed.txt") { throw 'Installed before process exit' }
 $probe.Kill()
 for ($i=0; $i -lt 90; $i++) {
