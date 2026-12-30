@@ -9,7 +9,29 @@ opener=${4:-/usr/bin/open}
 max_wait=${5:-300}
 open_retries=${6:-5}
 
+committed=0
+old=
+identity() { /usr/bin/stat -f '%d:%i' "$1"; }
+
+exchange() {
+    /usr/bin/osascript -l JavaScript -e '
+      function run(paths) {
+        ObjC.bindFunction("renamex_np", ["int", ["char *", "char *", "unsigned int"]])
+        if ($.renamex_np(paths[0], paths[1], 2) !== 0) throw Error("Atomic bundle exchange failed")
+      }' "$dir/new.app" "$target"
+}
+
 cleanup() {
+    trap '' INT TERM
+    if [ "$committed" = 0 ] && [ -n "$old" ]; then
+        if [ "$(identity "$dir/new.app")" = "$old" ]; then
+            # Never discard the backup if rollback fails or another app has taken its place.
+            [ "$(identity "$target")" = "$new" ] || return 1
+            exchange || return 1
+            "$opener" "$target" || true
+        fi
+        [ "$(identity "$target")" = "$old" ] || return 1
+    fi
     /bin/rm -rf "$dir" 2>/dev/null || {
         /usr/bin/chflags -RP nouchg "$dir" 2>/dev/null || true
         /bin/chmod -RP u+w "$dir" 2>/dev/null || true
@@ -31,6 +53,57 @@ open_target() {
     return 1
 }
 
+running_pid() {
+    /usr/bin/osascript -l JavaScript -e '
+      ObjC.import("AppKit")
+      function run(args) {
+        const apps = $.NSWorkspace.sharedWorkspace.runningApplications
+        for (let j = 0; j < apps.count; j++) {
+          const app = apps.objectAtIndex(j)
+          if (ObjC.unwrap(app.bundleURL.path) === args[0] && !app.terminated && app.finishedLaunching)
+            return app.processIdentifier
+        }
+        return 0
+      }' "$target"
+}
+
+healthy() {
+    attempt=0
+    while [ "$attempt" -lt 25 ]; do
+        launched=$(running_pid) || return 1
+        if [ "$launched" -gt 1 ]; then
+            sleep 4
+            [ "$(running_pid)" = "$launched" ]
+            return
+        fi
+        attempt=$((attempt + 1))
+        sleep 0.2
+    done
+    return 1
+}
+
+# After an uncatchable interruption only retire a backup if this exact replacement
+# is now running. Never follow a journal path to choose what to replace.
+if [ "$pid" = recover ]; then
+    exec 9< "$target"
+    /usr/bin/lockf -s -t 0 9 || exit 0
+    for dir in "$dir"/swap.*; do
+        [ -f "$dir/transaction" ] && [ ! -L "$dir" ] || continue
+        { read -r original; read -r replacement; IFS= read -r recorded; } < "$dir/transaction" || continue
+        [ "$recorded" = "$target" ] || continue
+        current=$(identity "$target")
+        backup=$(identity "$dir/new.app") || continue
+        if [ "$current" = "$replacement" ] && [ "$backup" = "$original" ]; then
+            healthy || continue
+        elif [ "$current" != "$original" ] || [ "$backup" != "$replacement" ]; then
+            continue
+        fi
+        committed=1
+        cleanup
+    done
+    exit 0
+fi
+
 trap '' HUP
 trap 'exit 1' INT TERM
 trap cleanup EXIT
@@ -44,17 +117,15 @@ while kill -0 "$pid" 2>/dev/null; do
     sleep 0.1
 done
 
-/bin/mv "$target" "$dir/previous.app"
-if ! /bin/mv "$dir/new.app" "$target" || ! open_target; then
-    if [ -e "$target" ]; then
-        /bin/mv "$target" "$dir/failed.app" || /bin/rm -rf "$target" || true
-    fi
-    if [ -e "$dir/previous.app" ]; then
-        /bin/mv "$dir/previous.app" "$target" || true
-        "$opener" "$target" || true
-    fi
-    exit 1
+new=$(identity "$dir/new.app")
+old=$(identity "$target")
+printf '%s\n' "$old" "$new" "$target" > "$dir/transaction"
+exchange
+open_target || exit 1
+if [ "$opener" = /usr/bin/open ]; then
+    healthy
 fi
+committed=1
 "#
 
 pub fn plist_value(app: str, key: str) -> str needs { std.sys.Process } fails { app_updater.UpdaterError } {
@@ -256,7 +327,11 @@ pub fn stage_install(
     let expected_id = plist_value(app, "CFBundleIdentifier")?
     let sig = fetch_signature(asset)?
 
-    let handoff = make_temp_dir("mac-app-updater")?
+    let home = std.sys.Env.var("HOME") ?? ""
+    if home.is_empty() { fail app_updater.err("Missing home directory") }
+    let base = std.path.join(home, "Library/Application Support/AppUpdater")
+    let _ = app_updater.run_cmd("/bin/mkdir", ["-p", base.clone()])?
+    let handoff = app_updater.run_cmd("/usr/bin/mktemp", ["-d", std.path.join(base, "swap.XXXXXXXX")])?
     let handed_off = false
     defer {
         if !handed_off {

@@ -10,6 +10,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
+#include <sys/file.h>
 #include <unistd.h>
 
 #include "vendor/monocypher/monocypher-ed25519.h"
@@ -327,7 +328,19 @@ int32_t mau_spawn_swap(
     }
 
     int rc = -1;
-    if (posix_spawn_file_actions_addopen(&actions, STDIN_FILENO, "/dev/null", O_RDONLY, 0) == 0 &&
+    // Hold the original bundle lock across the GUI exit and the detached handoff.
+    int lock = open(target_path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW);
+    int parent = open(dir_path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW);
+    int replacement = parent < 0 ? -1 : openat(parent, "new.app", O_RDONLY | O_DIRECTORY | O_NOFOLLOW);
+    if (parent >= 0) close(parent);
+    struct stat dest, staging;
+    if (lock >= 0 && flock(lock, LOCK_EX | LOCK_NB) == 0 &&
+        replacement >= 0 && flock(replacement, LOCK_EX | LOCK_NB) == 0 &&
+        fstat(lock, &dest) == 0 && fstat(replacement, &staging) == 0 &&
+        dest.st_dev == staging.st_dev &&
+        posix_spawn_file_actions_adddup2(&actions, lock, 90) == 0 &&
+        posix_spawn_file_actions_adddup2(&actions, replacement, 91) == 0 &&
+        posix_spawn_file_actions_addopen(&actions, STDIN_FILENO, "/dev/null", O_RDONLY, 0) == 0 &&
         posix_spawn_file_actions_addopen(&actions, STDOUT_FILENO, "/dev/null", O_WRONLY, 0) == 0 &&
         posix_spawn_file_actions_addopen(&actions, STDERR_FILENO, "/dev/null", O_WRONLY, 0) == 0 &&
         posix_spawnattr_setflags(&attrs, POSIX_SPAWN_SETPGROUP) == 0 &&
@@ -339,6 +352,8 @@ int32_t mau_spawn_swap(
         }
     }
 
+    if (lock >= 0) close(lock);
+    if (replacement >= 0) close(replacement);
     posix_spawnattr_destroy(&attrs);
     posix_spawn_file_actions_destroy(&actions);
     free(script_buf);

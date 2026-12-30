@@ -74,6 +74,13 @@ fn resolve_operation(
         return check_nix(u, app, current, apfs_managed)?
     }
 
+    if std.sys.Env.var("HOME") is .Some(home) {
+        let base = std.path.join(home, "Library/Application Support/AppUpdater")
+        if !home.is_empty() && (std.sys.Fs.exists(base) ?? false) {
+            let _ = app_updater.run_cmd("/bin/sh", ["-c", SWAP_SCRIPT, "swap", "recover", base, app.clone()])?
+        }
+    }
+
     let raw_release = app_updater.latest_release(u.repo)?
     let release = try { std.json.Value.parse(raw_release)? } catch {
         std.json.Bad { .. } => fail app_updater.err("Invalid release metadata")

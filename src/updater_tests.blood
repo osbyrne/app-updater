@@ -387,6 +387,34 @@ test "swap_rolls_back_and_cleans_up_when_reopen_fails" {
     }
 }
 
+test "swap_restores_previous_version_on_term" {
+    provide { std.sys.Host, UpdaterBridge } {
+        let apps = make_temp_dir("updater-apps-rollback")?
+        defer remove_dir_all_force(apps)
+        let target = std.path.join(apps, "Demo.app")
+        std.sys.Fs.make_dir_all(target)?
+        std.sys.Fs.write(std.path.join(target, "marker"), std.bytes.of_str("old"))?
+
+        let handoff = make_temp_dir("updater-handoff-rollback")?
+        let staged = std.path.join(handoff, "new.app")
+        std.sys.Fs.make_dir_all(staged)?
+        std.sys.Fs.write(std.path.join(staged, "marker"), std.bytes.of_str("broken"))?
+
+        let opener = std.path.join(handoff, "opener")
+        std.sys.Fs.write(opener, std.bytes.of_str(r#"#!/bin/sh
+kill -TERM "$PPID"
+exit 1
+"#))?
+        assert UpdaterBridge.chmod_path(std.bytes.of_str(opener).view_of(), 0o755u32) == 0i32
+        assert !run_swap_test(dead_pid(), handoff, target, opener, 10u32)
+        assert std.sys.Fs.read_text(std.path.join(target, "marker"))? == "old"
+        assert !(std.sys.Fs.exists(handoff)?)
+        let parent_entries = std.sys.Fs.list(apps)?
+        assert parent_entries.len() == 1u64
+        assert parent_entries[0u64].name == "Demo.app"
+    }
+}
+
 test "swap_retries_reopen_after_transient_launchservices_failure" {
     provide { std.sys.Host, UpdaterBridge } {
         let apps = make_temp_dir("updater-apps-retry")?

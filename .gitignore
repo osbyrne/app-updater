@@ -4,3 +4,4 @@
 
 /bindings/rust/target
 /bindings/rust/Cargo.lock
+__pycache__/
