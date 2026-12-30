@@ -56,6 +56,13 @@ let status = try updater.check()
 
 Run checks off the main actor. For `.restart(let version)`, ask the user before calling `try updater.check(approvedVersion: version)`, then terminate on success. For `.updateInput`, use `try AppUpdater.openStoreUpdates()` or apply that input directly inside Nix App Store. A nil action means the current version is up to date or the Nix installation is externally managed.
 
-## Consumer updates
+## Releases and consumer updates
 
-After pushing main, run `python3 scripts/sync-consumers.py --macclean ../macclean --macup ../MacUp --ballpoint ../ballpoint --store ../nix-app-store` with clean checkouts. Review the resulting pins, run app checks and commit each consumer separately.
+This repository follows Semantic Versioning (`vX.Y.Z`). All four package manifests (`package.blood`, `app_updater/package.blood`, `default.nix`, `bindings/rust/Cargo.toml`) must share the same version; CI verifies this with `python3 scripts/check-version.py`.
+
+To cut a release:
+
+1. Bump the version in all four manifests and push to `main`.
+2. Tag and push `vX.Y.Z` (`git tag -a vX.Y.Z -m vX.Y.Z && git push origin vX.Y.Z`). The release workflow verifies the tag against the manifests and publishes the GitHub Release.
+
+Consumers pick up new releases via Dependabot (`swift`, `cargo`, `nix`, and `github-actions` using SemVer ranges, tags, and `# vX.Y.Z` SHA comments). To synchronize local checkouts immediately after pushing a tag, run `python3 scripts/sync-consumers.py --macclean ../macclean --macup ../MacUp --ballpoint ../ballpoint --store ../nix-app-store`.
