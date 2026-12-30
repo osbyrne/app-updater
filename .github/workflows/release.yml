@@ -11,25 +11,61 @@ permissions:
 jobs:
   release:
     name: Publish SemVer Release
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
+    runs-on: macos-15
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v6
 
       - name: Verify tag matches package manifests
-        run: python3 scripts/check-version.py "${{ github.ref_name }}"
+        run: |
+          VERSION="$(python3 scripts/check-version.py "${{ github.ref_name }}")"
+          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
 
-      - name: Create GitHub Release
+      - name: Install Nix
+        uses: cachix/install-nix-action@v32
+        with:
+          extra_nix_config: |
+            experimental-features = nix-command flakes
+
+      - name: Build and verify macOS arm64 distribution
+        run: |
+          set -euo pipefail
+          dist="$(nix build .#app-updater-dist --no-link --print-out-paths)"
+          nix build .#checks.aarch64-darwin.distribution --no-link --print-build-logs
+
+          out_dir="$RUNNER_TEMP/release-assets"
+          mkdir -p "$out_dir"
+
+          tarball="app-updater-${VERSION}-macos-arm64.tar.gz"
+          manifest="app-updater-${VERSION}-macos-arm64-manifest.json"
+
+          COPYFILE_DISABLE=1 tar -czf "$out_dir/$tarball" -C "$dist" bin lib share
+          (cd "$out_dir" && shasum -a 256 "$tarball" > "${tarball}.sha256" && shasum -a 256 -c "${tarball}.sha256")
+          cp "$dist/share/app-updater/manifest.json" "$out_dir/$manifest"
+
+          ls -la "$out_dir"
+
+      - name: Publish GitHub Release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAG: ${{ github.ref_name }}
         run: |
+          set -euo pipefail
+          out_dir="$RUNNER_TEMP/release-assets"
+          tarball="app-updater-${VERSION}-macos-arm64.tar.gz"
+          manifest="app-updater-${VERSION}-macos-arm64-manifest.json"
+          assets=(
+            "$out_dir/$tarball"
+            "$out_dir/${tarball}.sha256"
+            "$out_dir/$manifest"
+          )
+
           if gh release view "$TAG" >/dev/null 2>&1; then
-            echo "Release $TAG already exists."
-            exit 0
+            gh release upload "$TAG" "${assets[@]}" --clobber
+          else
+            ARGS=(--title "$TAG" --generate-notes)
+            if [[ "$TAG" == *-* ]]; then
+              ARGS+=(--prerelease)
+            fi
+            gh release create "$TAG" "${assets[@]}" "${ARGS[@]}"
           fi
-          ARGS=(--title "$TAG" --generate-notes)
-          if [[ "$TAG" == *-* ]]; then
-            ARGS+=(--prerelease)
-          fi
-          gh release create "$TAG" "${ARGS[@]}"
