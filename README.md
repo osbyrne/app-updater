@@ -55,3 +55,7 @@ let status = try updater.check()
 ```
 
 Run checks off the main actor. For `.restart(let version)`, ask the user before calling `try updater.check(approvedVersion: version)`, then terminate on success. For `.updateInput`, use `try MacAppUpdater.openStoreUpdates()` or apply that input directly inside Nix App Store. A nil action means the current version is up to date or the Nix installation is externally managed.
+
+## Consumer updates
+
+After pushing main, run `python3 scripts/sync-consumers.py --macclean ../macclean --macup ../MacUp --ballpoint ../ballpoint --store ../nix-app-store` with clean checkouts. Review the resulting pins, run app checks and commit each consumer separately.
