@@ -45,7 +45,7 @@ public struct UpdateStatus: Decodable, Sendable {
     }
 }
 
-public struct MacAppUpdater: Sendable {
+public struct AppUpdater: Sendable {
     private let repo: String
     private let pattern: String
     private let flake: String
@@ -95,12 +95,12 @@ public struct MacAppUpdater: Sendable {
     // Only load the library sealed inside this app. Never search the user's library path.
     private static func call(_ request: [String: Any]) throws -> Data {
         typealias Invoke = @convention(c) (UnsafePointer<UInt8>?, Int, UnsafeMutablePointer<UInt8>?, Int) -> Int
-        guard let path = Bundle.main.privateFrameworksURL?.appendingPathComponent("libmac_app_updater.dylib").path,
+        guard let path = Bundle.main.privateFrameworksURL?.appendingPathComponent("libapp_updater.dylib").path,
               let library = dlopen(path, RTLD_NOW | RTLD_LOCAL) else {
             throw Failure(error: "This build cannot load the app updater.")
         }
         defer { dlclose(library) }
-        guard let entry = dlsym(library, "mac_app_updater_v1") else {
+        guard let entry = dlsym(library, "app_updater_v1") else {
             throw Failure(error: "Incompatible app updater version.")
         }
         let invoke = unsafeBitCast(entry, to: Invoke.self)
@@ -119,4 +119,3 @@ public struct MacAppUpdater: Sendable {
     }
 }
 
-public typealias AppUpdater = MacAppUpdater

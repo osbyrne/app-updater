@@ -1,4 +1,4 @@
-namespace mac_app_updater
+namespace app_updater_macos
 
 pub extern service UpdaterBridge {
     fn sha256_hex(data: [u8], mut hex_out: [u8]) -> i32 = "mau_sha256_hex"

@@ -4,7 +4,7 @@
   blood,
 }:
 stdenv.mkDerivation {
-  pname = "mac-app-updater";
+  pname = "app-updater";
   version = "0.1.0";
 
   src = lib.cleanSourceWith {
@@ -30,8 +30,8 @@ stdenv.mkDerivation {
   buildPhase = ''
     runHook preBuild
     export HOME="$TMPDIR" BLOOD_CC="$(command -v clang)" BLOOD_OFFLINE=1
-    ${blood}/libexec/blood/blood build mac_app_updater --release --emit cdylib -o libmac_app_updater.dylib
-    ${blood}/libexec/blood/blood build mac_app_updater.main --release --emit exe -o mac-app-updater
+    ${blood}/libexec/blood/blood build app_updater_macos --release --emit cdylib -o libapp_updater.dylib
+    ${blood}/libexec/blood/blood build app_updater_macos.main --release --emit exe -o app-updater
     runHook postBuild
   '';
 
@@ -47,15 +47,15 @@ stdenv.mkDerivation {
   installPhase = ''
     runHook preInstall
     mkdir -p "$out/lib" "$out/bin"
-    cp libmac_app_updater.dylib "$out/lib/libmac_app_updater.dylib"
-    cp mac-app-updater "$out/bin/mac-app-updater"
-    chmod 755 "$out/lib/libmac_app_updater.dylib" "$out/bin/mac-app-updater"
+    cp libapp_updater.dylib "$out/lib/libapp_updater.dylib"
+    cp app-updater "$out/bin/app-updater"
+    chmod 755 "$out/lib/libapp_updater.dylib" "$out/bin/app-updater"
     runHook postInstall
   '';
 
   meta = {
     description = "GitHub release and Nix App Store updates for Apple Silicon macOS apps";
-    mainProgram = "mac-app-updater";
+    mainProgram = "app-updater";
     platforms = [ "aarch64-darwin" ];
   };
 }

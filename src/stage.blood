@@ -1,4 +1,4 @@
-namespace mac_app_updater
+namespace app_updater_macos
 
 pub const SWAP_SCRIPT: str = r#"# Swap a verified bundle staged in the system temporary directory into target after the host exits.
 set -eu
@@ -213,7 +213,7 @@ pub fn extract_app(
     dmg: str,
     destination: str,
 ) needs { std.sys.Env, std.sys.Fs, std.sys.Process, UpdaterBridge } fails { app_updater.UpdaterError } {
-    let mount_dir = make_temp_dir("mac-app-updater-mount")?
+    let mount_dir = make_temp_dir("app-updater-mount")?
     defer remove_dir_all_force(mount_dir)
 
     let mount_point = std.path.join(mount_dir, "image")
@@ -270,7 +270,7 @@ fn acquire_and_extract(
         // into our private 0700 temp dir eliminates TOCTOU before mounting.
         let bytes = read_bounded(source)?
         verify_bytes(key, bytes.view_of(), asset.digest, sig)?
-        let work_dir = make_temp_dir("mac-app-updater-dmg")?
+        let work_dir = make_temp_dir("app-updater-dmg")?
         defer remove_dir_all_force(work_dir)
         let dmg_path = std.path.join(work_dir, "release.dmg")
         try { std.sys.Fs.write(dmg_path, bytes)? } catch {
@@ -280,7 +280,7 @@ fn acquire_and_extract(
         return
     }
 
-    let work_dir = make_temp_dir("mac-app-updater-dmg")?
+    let work_dir = make_temp_dir("app-updater-dmg")?
     defer remove_dir_all_force(work_dir)
     let dmg_path = std.path.join(work_dir, "release.dmg")
     let max_size = "$MAX_IMAGE_BYTES"

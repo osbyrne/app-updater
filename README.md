@@ -18,10 +18,10 @@ A Blood library, bundled command, and C/Swift dynamic library for Apple Silicon 
 
 SHA-256 verification uses Apple `CommonCrypto` (`CC_SHA256`) and strict Ed25519 verification uses vendored Cure53-audited [Monocypher 4.0.2](https://monocypher.org/) (`monocypher-ed25519`), so the resulting binary and dylib link only `/usr/lib/libSystem.B.dylib`.
 
-Build the standalone helper with `blood build mac_app_updater.main --release --emit exe -o mac-app-updater`. Copy the binary into your app’s `Contents/MacOS` and sign it before signing the outer bundle. Blood apps can import `mac_app_updater` directly as a package dependency (`blood pkg add github:osbyrne/app-updater@<rev>`).
+Build the standalone helper with `blood build app_updater_macos.main --release --emit exe -o app-updater`. Copy the binary into your app’s `Contents/MacOS` and sign it before signing the outer bundle. Blood apps can import `app_updater_macos` directly as a package dependency (`blood pkg add github:osbyrne/app-updater@<rev>`).
 
 ```sh
-helper="Example.app/Contents/MacOS/mac-app-updater"
+helper="Example.app/Contents/MacOS/app-updater"
 "$helper" owner/example 'Example-{version}-arm64.dmg' "$HOME/.config/nix-app-store"
 ```
 
@@ -43,18 +43,18 @@ Trust comes from the installed bundle. A missing or invalid signature stops inst
 
 Pin this repository by revision in Blood (`package.blood`) or Swift Package Manager.
 
-Blood clients import `mac_app_updater` directly (no `dlopen` needed). Use `latest_release` for full GitHub metadata and `Updater.install_downloaded` when the host already downloads a DMG with progress and cancellation. The library independently rechecks the approved version, GitHub digest and signature.
+Blood clients import `app_updater_macos` directly (no `dlopen` needed). Use `latest_release` for full GitHub metadata and `Updater.install_downloaded` when the host already downloads a DMG with progress and cancellation. The library independently rechecks the approved version, GitHub digest and signature.
 
-Swift clients depend on the `MacAppUpdater` product. Run `./build-library.sh "/path/to/Example.app/Contents/Frameworks/libmac_app_updater.dylib"` from the same checkout with `blood` on `PATH` (or `BLOOD_BIN` set). Sign the library before signing the app. The Swift module calls Blood in process through the versioned `mac_app_updater_v1` C interface.
+Swift clients depend on the `AppUpdater` product. Run `./build-library.sh "/path/to/Example.app/Contents/Frameworks/libapp_updater.dylib"` from the same checkout with `blood` on `PATH` (or `BLOOD_BIN` set). Sign the library before signing the app. The Swift module calls Blood in process through the versioned `app_updater_v1` C interface.
 
 ```swift
-import MacAppUpdater
+import AppUpdater
 
-let updater = MacAppUpdater(repository: "owner/example", diskImage: "Example-{version}.dmg")
+let updater = AppUpdater(repository: "owner/example", diskImage: "Example-{version}.dmg")
 let status = try updater.check()
 ```
 
-Run checks off the main actor. For `.restart(let version)`, ask the user before calling `try updater.check(approvedVersion: version)`, then terminate on success. For `.updateInput`, use `try MacAppUpdater.openStoreUpdates()` or apply that input directly inside Nix App Store. A nil action means the current version is up to date or the Nix installation is externally managed.
+Run checks off the main actor. For `.restart(let version)`, ask the user before calling `try updater.check(approvedVersion: version)`, then terminate on success. For `.updateInput`, use `try AppUpdater.openStoreUpdates()` or apply that input directly inside Nix App Store. A nil action means the current version is up to date or the Nix installation is externally managed.
 
 ## Consumer updates
 

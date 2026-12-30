@@ -1,4 +1,4 @@
-namespace mac_app_updater
+namespace app_updater_macos
 
 fn req_str_field(data: std.json.Value, key: str) -> str fails { app_updater.UpdaterError } {
     if data.get_view(key) is .Some(v) {
@@ -78,8 +78,8 @@ pub fn handle_cabi_request(
 }
 
 /// Versioned synchronous C boundary. The caller owns both buffers.
-@export("mac_app_updater_v1")
-pub fn mac_app_updater_v1(input: [u8], mut output: [u8]) -> u64 {
+@export("app_updater_v1")
+pub fn app_updater_v1(input: [u8], mut output: [u8]) -> u64 {
     provide { std.sys.Host, UpdaterBridge } {
         let reply = try {
             handle_cabi_request(input)?

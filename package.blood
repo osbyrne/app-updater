@@ -1,11 +1,11 @@
 Package {
-    name: "mac_app_updater"
+    name: "app_updater_macos"
     version: "0.1.0"
     src: "src"
     caps: [.Process, .Stdio, .Env, .Fs]
-    entry: "mac_app_updater.main"
+    entry: "app_updater_macos.main"
     ffi: Ffi {
-        symbols: ["mau_*", "mac_app_updater_v1"]
+        symbols: ["mau_*", "app_updater_v1"]
         macos: Link {
             c_sources: [
                 "c/bridge.c",

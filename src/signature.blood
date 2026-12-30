@@ -1,4 +1,4 @@
-namespace mac_app_updater
+namespace app_updater_macos
 
 pub const KEY_PATH: str = "Contents/Resources/update-ed25519.pub"
 pub const MAX_IMAGE_BYTES: u64 = 536870912u64

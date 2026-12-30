@@ -30,7 +30,7 @@ pub fn update_with_session(
     action: Action,
     session: Option<&std::path::Path>,
 ) -> io::Result<Outcome> {
-    let helper = env::current_exe()?.with_file_name("mac-app-updater");
+    let helper = env::current_exe()?.with_file_name("app-updater");
     let mut command = Command::new(helper);
     command.env_remove("APP_UPDATER_SESSION");
     if let Some(dir) = session {

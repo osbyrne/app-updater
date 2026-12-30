@@ -1,4 +1,4 @@
-namespace mac_app_updater
+namespace app_updater_macos
 
 fn run_cli() -> str needs { std.sys.Env, std.sys.Fs, std.sys.Process, UpdaterBridge } fails { app_updater.UpdaterError } {
     let args = std.os.args()

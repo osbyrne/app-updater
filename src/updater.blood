@@ -1,4 +1,4 @@
-namespace mac_app_updater
+namespace app_updater_macos
 
 pub struct Updater {
     pub repo: str

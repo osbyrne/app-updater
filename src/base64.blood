@@ -1,4 +1,4 @@
-namespace mac_app_updater
+namespace app_updater_macos
 
 fn b64_val(b: u8) -> i32 {
     if b >= 65u8 && b <= 90u8 { return (b - 65u8).to_i32() }

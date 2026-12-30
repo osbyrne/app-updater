@@ -1,5 +1,5 @@
 import XCTest
-import MacAppUpdater
+import AppUpdater
 
 final class Routing: XCTestCase {
     func testUpdateStatusChannelsStaySeparate() throws {

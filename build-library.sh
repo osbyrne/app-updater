@@ -10,4 +10,4 @@ fi
 export BLOOD_CC="${BLOOD_CC:-/usr/bin/clang}"
 export SDKROOT="${SDKROOT:-$(/usr/bin/xcrun --sdk macosx --show-sdk-path)}"
 mkdir -p "${destination:h}"
-"$blood_bin" build mac_app_updater --release --emit cdylib -o "$destination"
+"$blood_bin" build app_updater_macos --release --emit cdylib -o "$destination"

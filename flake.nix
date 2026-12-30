@@ -40,15 +40,15 @@
           ln -s "$out/libexec/blood/blood-dev" "$out/bin/blood-dev"
         '';
       };
-      mac-app-updater = pkgs.callPackage ./default.nix { inherit blood; };
+      app-updater = pkgs.callPackage ./default.nix { inherit blood; };
     in
     {
       packages.${system} = {
-        inherit blood mac-app-updater;
-        default = mac-app-updater;
+        inherit blood app-updater;
+        default = app-updater;
       };
 
-      checks.${system}.default = mac-app-updater;
+      checks.${system}.default = app-updater;
 
       devShells.${system}.default = pkgs.mkShell {
         packages = [ blood ];

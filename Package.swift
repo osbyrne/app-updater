@@ -2,11 +2,11 @@
 import PackageDescription
 
 let package = Package(
-    name: "MacAppUpdater",
+    name: "AppUpdater",
     platforms: [.macOS(.v13)],
-    products: [.library(name: "MacAppUpdater", targets: ["MacAppUpdater"])],
+    products: [.library(name: "AppUpdater", targets: ["AppUpdater"])],
     targets: [
-        .target(name: "MacAppUpdater"),
-        .testTarget(name: "MacAppUpdaterTests", dependencies: ["MacAppUpdater"])
+        .target(name: "AppUpdater"),
+        .testTarget(name: "AppUpdaterTests", dependencies: ["AppUpdater"])
     ]
 )
