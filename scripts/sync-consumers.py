@@ -3,7 +3,6 @@ import argparse
 import json
 from pathlib import Path
 import re
-import shutil
 import subprocess
 import sys
 
@@ -50,13 +49,6 @@ def sync(path, app, rev, tag):
             f'\\g<1>from: "{version}"',
         )
         subprocess.run(['swift', 'package', 'resolve'], cwd=path, check=True)
-    if app == 'macclean':
-        vendor = path / 'blood/vendor/app_updater'
-        for old in vendor.glob('*.blood'):
-            if not (root / 'app_updater' / old.name).exists():
-                old.unlink()
-        for source in (root / 'app_updater').glob('*.blood'):
-            shutil.copyfile(source, vendor / source.name)
 
 
 if __name__ == '__main__':
