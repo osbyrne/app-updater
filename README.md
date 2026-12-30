@@ -32,7 +32,7 @@ The macOS Nix flake exposes stable named outputs:
 {
   "schemaVersion": 1,
   "name": "app-updater",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "targetSystem": "aarch64-darwin",
   "artifacts": {
     "helper": { "path": "bin/app-updater", "type": "executable" },
@@ -48,6 +48,14 @@ The macOS Nix flake exposes stable named outputs:
   }
 }
 ```
+
+Every `vX.Y.Z` GitHub Release also publishes immutable macOS arm64 distribution artifacts built from `app-updater-dist`:
+
+| Release asset | Contents |
+| --- | --- |
+| `app-updater-<version>-macos-arm64.tar.gz` | Archive of `bin/`, `lib/`, and `share/` from `app-updater-dist` |
+| `app-updater-<version>-macos-arm64.tar.gz.sha256` | SHA-256 checksum for the distribution archive |
+| `app-updater-<version>-macos-arm64-manifest.json` | Copy of `share/app-updater/manifest.json` for that release |
 
 The `portable` artifact is the platform-independent `app_updater` Blood package used by Blood apps; it is the same source the platform artifacts are built from. The dylib is normalized to `@rpath/libapp_updater.dylib` **inside** the package. Consumers must not run `install_name_tool` on it. The distribution check (`nix build .#checks.aarch64-darwin.distribution`) verifies manifest metadata against `default.nix`/`package.blood`, artifact presence and types, the portable package version, the install name, and that no `/nix/store`, Swift, or Xcode paths leak into the artifacts.
 
@@ -126,6 +134,6 @@ This repository follows Semantic Versioning (`vX.Y.Z`). All four package manifes
 To cut a release:
 
 1. Bump the version in all four manifests and push to `main`.
-2. Tag and push `vX.Y.Z` (`git tag -a vX.Y.Z -m vX.Y.Z && git push origin vX.Y.Z`). The release workflow verifies the tag against the manifests and publishes the GitHub Release.
+2. Tag and push `vX.Y.Z` (`git tag -a vX.Y.Z -m vX.Y.Z && git push origin vX.Y.Z`). The release workflow runs on `macos-15`, verifies the tag against the manifests, builds and checks `app-updater-dist`, and attaches `app-updater-<version>-macos-arm64.tar.gz`, `app-updater-<version>-macos-arm64.tar.gz.sha256`, and `app-updater-<version>-macos-arm64-manifest.json` to the GitHub Release.
 
 Consumers pick up new releases via Dependabot (`swift`, `cargo`, `nix`, and `github-actions` using SemVer ranges, tags, and `# vX.Y.Z` SHA comments). To synchronize local checkouts immediately after pushing a tag, run `python3 scripts/sync-consumers.py --macclean ../macclean --macup ../MacUp --ballpoint ../ballpoint --store ../nix-app-store`.
